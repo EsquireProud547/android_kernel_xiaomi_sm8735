@@ -288,7 +288,7 @@ grep -E '^CONFIG_[A-Za-z0-9_]+=y$' "$VENDOR_FRAGMENT" > vendor_builtin.fragment
 8. **I/O 调度器 mq-deadline 防饥饿**：为 UFS 4.0 读请求提供 500ms 超时保证与 ioprio 优先级区分，避免后台重写入冲垮前台（见 §24）；
 9. **专有驱动缺陷根治**：修复温控面板 `PTR_ERR` 伪报错 + 消除二供马达启动期 83 次无效延迟重试（见 §25）；
 10. **NoMount 内存级路径重定向**：CI 在线动态注入架构，零源码树污染，自动跟进上游（见 §26）；
-11. **Clang-r614150 编译器升级**：跟进 Google 官方 `main-kernel` 分支最新稳定工具链（见 §27）。
+11. **Clang-r639965 编译器升级**：跟进 Google 官方 `main-kernel` 分支最新稳定工具链（LLVM 24.0.1，见 §27）。
 
 ---
 
@@ -996,7 +996,7 @@ BBRv3 与 NTSync 均已在真机完整刷入并通过实机验证，系统运行
 > 2. **ZSTD v1.6.0**：升级官方 upstream v1.6.0（含 `CVE-2026-124851` 修复），继续剔除有工作区越界风险的负级别补丁，确保官方纯净稳定实现；
 > 3. **I/O 调度器**：保持 `mq-deadline`，为 UFS 4.0 关键读请求提供 500ms 超时和优先级调度防饥饿防丢帧；
 > 4. **NoMount 内存级路径重定向**：支持可选开关，采用 CI 动态注入机制，零源码污染，自动跟进上游；
-> 5. **编译器升级**：基于 Google 官方 `main-kernel` 分支的最新 `clang-r614150`；
+> 5. **编译器升级**：基于 Google 官方 `main-kernel` 分支的最新 `clang-r639965`（LLVM 24.0.1）；
 > 6. **时钟中断频率 (HZ)**：默认采用 250Hz（兼顾日常续航能效与高响应，与官方一致），CI 支持选择 250 / 300，彻底剔除 100Hz（掉帧）与 1000Hz（耗电）等负优化选项。
 
 ### 容器兼容（Droidspaces）
@@ -1303,24 +1303,48 @@ CONFIG_MODULE_SIG_PROTECT=y
 
 ---
 
-## 27. 编译器升级至 Android Clang `clang-r614150`（基于 `main-kernel` 分支）
+## 27. 编译器升级至 Android Clang `clang-r639965`（基于 `main-kernel` 分支）
 
-为了充分发挥最新 LLVM/Clang 前后端优化能力，将内核构建编译器由 `clang-r596125` 全面升级至 Google 官方最新的 **`clang-r614150`**。
+为了充分发挥最新 LLVM/Clang 前后端优化能力，将内核构建编译器由 `clang-r614150`（LLVM 23.0.1）升级至 Google 官方 `main-kernel` 分支当前的 **`clang-r639965`**（**LLVM 24.0.1**）。
 
 ### 1. 工具链获取与分支对应
 
 - **归档仓库**：`https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86`
-- **上游分支**：Google 已在最新的 **`main-kernel`** 分支中合入了 `r614150`（提交：`Merge "Update clang-stable to r614150." into main`）；
+- **上游分支**：`main-kernel`（`refs/heads/main-kernel/clang-r639965`）
+- **版本构成**：
+  - `AndroidVersion.txt` 为 `24.0.1`（`based on r639965`）；
+  - LLVM base revision `2e0d9e12b36e853d9b108c4da09509cd54d1f3f9`；
+  - 构建选项 `+pgo, +bolt, +lto, +mlgo`（含 BOLT 布局优化与 MLGO 内联决策）。
 - **环境变量配置**：
   ```yaml
   env:
-    CLANG_VERSION: clang-r614150
+    CLANG_VERSION: clang-r639965
     CLANG_BRANCH: main-kernel
   ```
 - **构建适配验证**：
-  - 下载地址经实测返回 `HTTP/2 200`（`linux-x86-refs/heads/main-kernel-clang-r614150.tar.gz`）；
-  - 完美支持 AArch64 架构指令集优化、ThinLTO 跨模块链接优化与 KCFI 类型标识校验。
+  - 下载地址实测返回 `HTTP/2 200`（`linux-x86-refs/heads/main-kernel-clang-r639965.tar.gz`）；
+  - 流水线的版本闸门是 `CLANG_MAJOR >= 17`（`arch/Kconfig` 中 `AUTOFDO_CLANG` 的依赖），24 直接通过，无需改动脚本；
+  - Clang 缓存与 ccache 的 key 均由 `${{ env.CLANG_VERSION }}` 派生（`clang-clang-r639965-Linux`、`onyx-clang-clang-r639965-<ref>`），换版本会自动重建，不存在旧 toolchain 混用；
+  - 延续支持 AArch64 指令集优化、ThinLTO 跨模块链接优化与 KCFI 类型标识校验；
+  - 本地用该工具链 + `stock_onyx.config` 实测：`lib/zstd/`（含 1.6.0 源码）、`crypto/zstd.o`、`drivers/block/zram/zram.o`、`fs/btrfs/zstd.o`、`fs/f2fs/compress.o`、`kernel/sched/core.o`、`mm/page_alloc.o` 全部编译通过（`CONFIG_CLANG_VERSION` 自动变为 `240001`），仅 host 工具 `scripts/sorttable.c` 有一条与本次升级无关的既有告警。
 
+### 2. 升级步骤（可复现）
+
+```bash
+# 1. 只改一处版本号，其余（缓存 key、PATH、下载 URL）全部自动跟随
+sed -i 's/CLANG_VERSION: clang-r614150/CLANG_VERSION: clang-r639965/' \
+  .github/workflows/build-onyx.yml
+
+# 2. 手动触发一次 CI（分支任意），确认 Setup Clang 步骤输出
+#    "Android (…, based on r639965) clang version 24.0.1" 且
+#    CLANG_STATUS=ok (major 24)
+```
+
+### 3. 注意事项
+
+- `stock_onyx.config` 里的 `CONFIG_CLANG_VERSION=220002` 只是历史基线记录，`olddefconfig` 会按实际编译器重算，不需要手工改；
+- Clang 24 对旧内核的告警比 23 更严格，但流水线本就用 `KCFLAGS="-w"` 编译目标代码，告警不会中断构建；真正需要盯的是 `make defconfig` 阶段的 kconfig 告警（gate 2 会直接失败）；
+- 若后续再跟进新版本，只需重复上面 `sed` 一行，并同步本节的版本号与 `AndroidVersion.txt` 记录。
 
 
 

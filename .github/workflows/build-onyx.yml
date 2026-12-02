@@ -70,7 +70,7 @@ name: Build Onyx Kernel
 #   * ZSTD v1.6.0 upgrade (CVE-2026-124851 fix + AArch64 decode) + ZRAM LZ4 default
 #   * I/O scheduler mq-deadline (500ms read timeout anti-starvation for UFS 4.0)
 #   * NoMount (dynamic in-RAM VFS redirection via CI setup.sh)
-#   * Clang-r614150 toolchain from upstream main-kernel branch
+#   * Clang-r639965 toolchain (LLVM 24.0.1) from upstream main-kernel branch
 #
 # There is deliberately NO "trim debug features" input. One existed, and it
 # cost us a bricked device: turning off 14 debug symbols (UBSAN, CLEANCACHE,
@@ -84,7 +84,7 @@ name: Build Onyx Kernel
 # rather than just emitting diagnostics. See README-build-onyx.md section 11.
 
 env:
-  CLANG_VERSION: clang-r614150
+  CLANG_VERSION: clang-r639965
   CLANG_BRANCH: main-kernel
   VENDOR_FRAGMENT: arch/arm64/configs/vendor/onyx_perf.config
   KERNEL_CODENAME: Onyx
