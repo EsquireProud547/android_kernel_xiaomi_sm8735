@@ -607,7 +607,7 @@ jobs:
           # *after* modpost, a warm-cache re-run that has a stale Image in out/
           # would sail through the check below and claim SUCCESSFUL.
           set +e
-          make -j"$JOBS" O=out CC="ccache clang" LLVM=1 LLVM_IAS=1 KCFLAGS="-w" $MAKE_ARGS 2>&1 | tee build.log
+          make -j"$JOBS" O=out CC="ccache clang" LLVM=1 LLVM_IAS=1 KCFLAGS="-w" KALLSYMS_EXTRA_PASS=1 $MAKE_ARGS 2>&1 | tee build.log
           MAKE_RC=${PIPESTATUS[0]}
           set -e
           echo "make exit code: $MAKE_RC"
@@ -632,7 +632,7 @@ jobs:
             # Surface the real cause instead of just the last 60 lines: modpost
             # symbol errors can be hundreds of lines above the make error tail.
             echo "--- errors ---"
-            grep -nE "ERROR:|error:|undefined!|No rule to make|Stop\." build.log | head -30 || true
+            grep -nE "ERROR:|error:|undefined!|No rule to make|Stop\.|Inconsistent kallsyms data" build.log | head -30 || true
             echo "--- tail ---"
             tail -40 build.log
             exit 1
