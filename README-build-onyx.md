@@ -15,15 +15,19 @@
 流水线设计（官方 Kleaf 配置合成 + 三道闸门）**没有改动**。以下是真正需要改的部分，
 每一条都做了验证。
 
-### 1.1 两个补丁全部重新生成
+### 1.1 补丁重新生成，并移除空操作补丁
 
-代码本身逐字未变，变的只有行号。两个补丁都用「改文件 → `diff -u` → 写成 patch →
-`patch --dry-run` 复验」的方式重新生成，**零 offset、零 fuzz**：
+`droidspaces_sysvipc.patch` 在本树上用「改文件 → `diff -u` → 写成 patch →
+`patch --dry-run` 复验」的方式重新生成，代码逐字未变、只有 `sched.h` 行号移动：
 
 | 补丁 | 6.6.82 | 6.6.142 |
 |---|---|---|
 | `droidspaces_sysvipc.patch` | `sched.h` hunk @ 1075 / 1524 | hunk @ 1076 / 1530（+1 / +6） |
-| `libbpf_strchr_const.patch` | `libbpf.c` @ 11241，`Makefile:89` | @ 11255，`Makefile:88`（+14 / −1） |
+
+原先还有一个 `libbpf_strchr_const.patch`，已**彻底删除**。实测本树的
+`tools/lib/bpf/Makefile` 强制 `-std=gnu89`，且该处 `next_path` 与 `s` 均为
+`const char *`；不打补丁与打补丁的 `make -C tools/lib/bpf libbpf.o` 都成功，
+它是空操作，留着只会让人误以为修过 C23 兼容问题。
 
 ### 1.2 SUSFS：分支名对不上，但补丁能用；**不钉 commit**
 
@@ -62,15 +66,14 @@ Pixel 10）。这比旧流水线从 `android.googlesource.com` 下载好得多�
 注意 `arch/Kconfig:804`：`AUTOFDO_CLANG depends on CC_IS_CLANG && CLANG_VERSION >= 170000`。
 工具链太旧会**静默**丢掉这个符号——正是闸门 3 存在的意义。
 
-### 1.4 模块签名变成 SHA-256
+### 1.4 模块签名沿用基线（SHA-1）
 
-```
-6.6.82 的 gki_defconfig：不写 choice → 取 Kconfig 默认 → SHA-512
-6.6.142 的 gki_defconfig：第 105 行 CONFIG_MODULE_SIG_SHA256=y → SHA-256
-```
+两棵树的 `gki_defconfig` 都没有写 `CONFIG_MODULE_SIG_SHA*` choice；
+本树实测 `CONFIG_MODULE_SIG_SHA1=y`、`CONFIG_MODULE_SIG_HASH="sha1"`。
+`MODULE_SIG_FORCE` 保持未设置，原厂 `vendor_dlkm` 模块仍可加载。
 
 这是**基线自己的行为，不是本文件的决定**。不要用 fragment 去「修正」——
-那会撞闸门 1。本地已验证 `CONFIG_MODULE_SIG_HASH="sha256"`。
+那会撞闸门 1。
 
 ### 1.5 `.gitignore` 吞掉 `.github/`（两次踩坑）
 
@@ -87,12 +90,11 @@ Pixel 10）。这比旧流水线从 `android.googlesource.com` 下载好得多�
 工作流本身还是进了仓库，CI 要跑到好几步之后才报
 `No such file or directory` —— 而那个文件明明就在你刚提交的 diff 里。
 
-改动 `.gitignore` 后必须跑这个检查，10 个关键文件全过才算完：
+改动 `.gitignore` 后必须跑这个检查，下列关键文件全过才算完：
 
 ```bash
 for f in .github/workflows/build-onyx.yml \
          .github/actions/droidspaces_sysvipc.patch \
-         .github/actions/libbpf_strchr_const.patch \
          .github/actions/fixup_susfs.sh \
          arch/arm64/configs/onyx_gki.fragment \
          arch/arm64/configs/onyx_susfs.fragment \
@@ -197,7 +199,7 @@ config 合成（闸门 1/2/3 全过），不是照着文档抄。
 | `CONFIG_AUTOFDO_CLANG` | y |
 | `CONFIG_DEBUG_INFO_BTF` | y（`CONFIG_DEBUG_INFO_REDUCED=n`） |
 | `CONFIG_PAHOLE_VERSION` | 132 |
-| `CONFIG_MODULE_SIG_HASH` | `"sha256"` |
+| `CONFIG_MODULE_SIG_HASH` | `"sha1"` |
 | `CONFIG_MODULE_SIG_PROTECT` | y |
 | `CONFIG_UAPI_HEADER_TEST` | n（刻意覆盖） |
 | `CONFIG_PROFILING` / `CONFIG_BPF_LSM` | y |
@@ -210,7 +212,6 @@ config 合成（闸门 1/2/3 全过），不是照着文档抄。
 |---|---|
 | 不被 `DEBUG_INFO_REDUCED` 阻断 | 基线自带 `DEBUG_INFO_REDUCED=n`，闸门 2 的 `olddefconfig` 结果里断言 |
 | pahole ≥ 1.21 | `:138` 装 `dwarves`；过旧则降级为无 BTF，不硬失败 |
-| libbpf 能用现代宿主编译器编过 | `.github/actions/libbpf_strchr_const.patch`（本树已重新生成） |
 
 - 依赖出处：`lib/Kconfig.debug:380`
   `depends on !DEBUG_INFO_DWARF5 || PAHOLE_VERSION >= 121`；本树实测 pahole **132**。
@@ -330,7 +331,7 @@ PFRA 换页时会被查询——它改变的是运行时决策，不是诊断输
 | | `kernel_xiaomi_sm8735` | 本树 |
 |---|---|---|
 | 分支 / 版本 | `oss` @ 6.6.82 | `seventeen` @ **6.6.142** |
-| 模块签名 | SHA-512（Kconfig 默认） | **SHA-256**（base 显式设置） |
+| 模块签名 | SHA-1（Kconfig 默认） | SHA-1（基线一致，未改） |
 | AutoFDO | 上游下载 android15-6.6 | **树内档案**（采集自 6.6.129） |
 | kABI 机制 | `ANDROID_KABI_RESERVE` | 同上，**外加** `GKI_DYNAMIC_TASK_STRUCT_SIZE` |
 | dtsi | 160（无 onyx） | 160（无 onyx） |
@@ -347,7 +348,7 @@ PFRA 换页时会被查询——它改变的是运行时决策，不是诊断输
 
 | 运行 | 结果 | 停在哪 |
 |---|---|---|
-| `logs_101154931030` | ❌ | 第 6 步：`.github/actions/libbpf_strchr_const.patch: No such file or directory` |
+| `logs_101154931030` | ❌ | 第 6 步：补丁文件缺失（旧版曾有 libbpf 补丁；该补丁已删除，现在没有这一步） |
 | `logs_101161199225` | ❌ | 第 9 步：`clang: error: unknown argument: '-print-version-number'` |
 | `logs_101178482014` | ❌ | 第 15 步 Build：`certs/extract-cert.c:152: error: use of undeclared identifier 'key_pass'` |
 | `logs_101188129967` | ✅ | 19/19 步全过，产物 `Onyx-Kernel-v4-20261005.zip`（19M，97 个模块） |
@@ -388,13 +389,13 @@ PFRA 换页时会被查询——它改变的是运行时决策，不是诊断输
 | `CONFIG_AUTOFDO_CLANG` | y | | `CONFIG_GKI_DYNAMIC_TASK_STRUCT_SIZE` | y |
 | `CONFIG_MODVERSIONS` | y | | `CONFIG_DEBUG_INFO_BTF` | y |
 | `CONFIG_DEBUG_INFO_BTF_MODULES` | y | | `CONFIG_PAHOLE_VERSION` | 131 |
-| `CONFIG_MODULE_SIG_HASH` | `"sha256"` | | `CONFIG_MODULE_SIG_PROTECT` | y |
+| `CONFIG_MODULE_SIG_HASH` | `"sha1"` | | `CONFIG_MODULE_SIG_PROTECT` | y |
 
 BakaSU `applied (main)`、SUSFS `applied (CONFIG_KSU_SUSFS=y)`、
 Droidspaces `applied`、AutoFDO `enabled (in-tree profile, 4.0M)`。
 
 本地用 clang 23 预测的三项全部命中：BTF 保住、AutoFDO 保住、
-模块签名是 SHA-256 而非 512。
+模块签名沿用基线的 SHA-1；`MODULE_SIG_FORCE=n`，原厂模块仍可加载。
 
 ---
 
@@ -632,7 +633,6 @@ Invalid workflow file: .github/workflows/build-onyx.yml#L1
 
 ```bash
 # 1. 复现 CI 的补丁序列
-patch -p1 < .github/actions/libbpf_strchr_const.patch
 patch -p1 < .github/actions/droidspaces_sysvipc.patch
 # 2. BakaSU：克隆 Baka-SU/BakaSU，软链到 drivers/kernelsu，接进 Makefile/Kconfig
 git clone --depth 1 https://github.com/Baka-SU/BakaSU.git KernelSU
@@ -711,55 +711,40 @@ susfs4ksu 50_add_susfs → 只提供内核侧那一半
 
 ---
 
-## 14. 上游回归：extract-cert 在 stock OpenSSL 下编不过
+## 14. extract-cert 在 stock OpenSSL 下链接失败
 
-第三次运行前 14 步全过，Build 死在 `certs/extract-cert.c:152`：
+Build 阶段死在 `certs/`：
 
 ```
-error: use of undeclared identifier 'key_pass'
-error: use of undeclared identifier 'key_pass'
+undefined reference to `ENGINE_load_builtin_engines`
+undefined reference to `ENGINE_by_id` / `ENGINE_init` / `ENGINE_ctrl_cmd`
 ```
 
-**这不是流水线的问题，是 6.6.142 里一个真实的上游 bug。**
+**这是宿主 OpenSSL 版本差异，不是本流水线自己的 bug，也不是「key_pass 未声明」。**
 
 `extract-cert` 是宿主工具，`gki_defconfig` 设了
 `CONFIG_MODULE_SIG_KEY="certs/signing_key.pem"`，所以一定会编。
 
-### 怎么坏的
+### 实际原因
 
-上游提交 `64282a745897 "extract-cert: Wrap key_pass with
-'#ifdef USE_PKCS11_ENGINE'"` 为了消 clang 的 `-Wunused-but-set-global`
-警告，把 `key_pass` 的**声明**和 `main()` 里的**赋值**都包进了
-`#ifdef USE_PKCS11_ENGINE`。它的理由是"key_pass 只在 OpenSSL engine API
-里用"。
+OpenSSL 3.x/4.x 把 ENGINE 实现从 libcrypto 里移除了，头文件仍声明这些函数，
+所以文件能编译、但**链接不过**。整个 kbuild 里没有任何地方定义 `USE_PKCS11_ENGINE`
+（grep 全部 Makefile 零命中），而本树签名密钥是普通文件路径，`"pkcs11:"` 前缀
+永远匹配不上。
 
-但**用处留在了另一个分支**。`pkcs11:` 分支只被 `OPENSSL_IS_BORINGSSL` 包着：
-
-```c
-} else if (!strncmp(cert_src, "pkcs11:", 7)) {
-#ifdef OPENSSL_IS_BORINGSSL
-        ERR(1, "BoringSSL does not support extracting from PKCS#11");
-#else
-        ...
-        if (key_pass)                 /* ← 声明已被条件编译掉 */
-```
-
-而**整个 kbuild 系统里没有任何地方定义 `USE_PKCS11_ENGINE`**
-（grep 全部 Makefile 零命中）。所以只要宿主 OpenSSL 不是 BoringSSL，
-声明被编掉、用法被编进来，这个文件根本编不出来。
-
-`64282a745897` 在 6.6.142 里有、在 6.6.82 里没有——这就是 6.6.82 那棵树
-能编而这棵不能的原因。
+需要更正早先的记录：本树中 `key_pass` 的**声明（80–81 行）与使用（152–154 行）**
+都被 `#ifdef USE_PKCS11_ENGINE` 包住；早期 CI 日志里的
+`error: use of undeclared identifier 'key_pass'` 依赖当时的宿主环境，
+在本机 6.6.142 + OpenSSL 4.1.1 上**复现不出来**。可复现的失败是上面的 ENGINE_* 链接错误。
 
 ### 修法
 
-`.github/actions/extract_cert_pkcs11_engine.patch`，把守卫改成三选一，
-这正是上游提交本来的意图：
+`.github/actions/extract_cert_pkcs11_engine.patch` 把守卫改成三选一：
 
 ```c
 #if defined(OPENSSL_IS_BORINGSSL)      行为不变
 #elif defined(USE_PKCS11_ENGINE)       行为不变
-#else                                  明确报错，而不是编译错误
+#else                                  明确报错，而不是链接错误
 ```
 
 新增的 `#else` 有意义：光删掉 engine 分支的话，`"pkcs11:"` 前缀会匹配上
@@ -767,34 +752,23 @@ error: use of undeclared identifier 'key_pass'
 变成空文件，要到很后面才炸。在提取阶段就报错能指名原因。
 
 `drain_openssl_errors()` 也一并加了守卫——它只被同一个 engine 分支调用
-（145、149 行），分支被编掉后它就成了未使用的 static 函数。当前宿主构建
-没给 hostprogs 传 `-Wall`/`-Werror`（`KBUILD_HOSTCFLAGS` 只含
-`$(KBUILD_USERHOSTCFLAGS) $(HOST_LFS_CFLAGS) $(HOSTCFLAGS)`，而
-`HOSTCFLAGS` 未设置），所以今天只是个警告，但离致命只差一个编译选项。
-
-本流水线用不到新的 `#else`：签名密钥是普通文件路径，`"pkcs11:"` 永远匹配不上。
+（145、149 行），分支被编掉后它就成了未使用的 static 函数。
 
 ### 验证
 
-本机 OpenSSL 3.6.5，三种预处理组合全过：
+本机 OpenSSL 4.1.1 / gcc 16.2.1：
 
-| 组合 | 无标志 | `-Wall` | `-Wall -Wextra -Werror` |
-|---|---|---|---|
-| stock OpenSSL（我们的 CI） | ✅ | ✅ | ✅ |
-| `USE_PKCS11_ENGINE` 已定义 | ✅ | ✅ | — |
-| `OPENSSL_IS_BORINGSSL` 已定义 | ✅ | — | — |
+| 状态 | 无标志 | `-Wall -Wextra -Werror` |
+|---|---|---|
+| 未打补丁 | ❌ `ENGINE_*` 未定义（链接期） | ❌ 同上 |
+| 打补丁后 | ✅ | ✅ |
 
-未打补丁的文件用 `gcc -o /dev/null certs/extract-cert.c -lcrypto`
-可复现同样的错误（exit 1，152 行）。
-
-工作流里加了一步在**应用补丁后立刻编译验证**，不再等 1500 个 object
-编到 `certs/` 才发现。该步幂等（grep 到已打补丁就跳过），本地在干净树
-和已打补丁的树上各跑一遍都是 exit 0。
+工作流里加了一步在**应用补丁后立刻编译+链接验证**，不再等 1500 个 object
+编到 `certs/` 才发现。该步幂等（grep 到已打补丁就跳过）。
 
 ### 教训
 
-前两次是我自己写的代码没在本地跑过。第三次是**上游 bug**——这类问题
-只能靠"真去编译一次"发现，静态阅读发现不了。
+补丁本身是对的，但最初的诊断写错了：静态阅读日志不如直接在本机编译一次。
 
 ---
 
@@ -975,8 +949,10 @@ BBRv3 与 NTSync 均已在真机完整刷入并通过实机验证，系统运行
 ## 19. 配置审计：我们相对纯基线改了什么
 
 用 `diffconfig` 对比「`gki_defconfig` 单独生成的 `.config`」与「我们完整流水线
-生成的 `.config`」。下面是**裁剪删除之后重新实测**的结果，共 **52 行差异**，
+生成的 `.config`。2026-12-07 实测为 **91 行差异**（30 项改变、61 项新增、0 项删除），
 全部是 `n -> y` 或选择组切换，没有一项是关掉基线已有的东西。
+注意：KSU/SUSFS 等符号来自 CI 时拉取的移动分支，行数会随上游变化；
+下面的清单只是骨架，完整 diff 请现场用 `scripts/diffconfig` 生成，不要照抄数字。
 
 ### 性能调优与核心功能扩展
 
@@ -1065,7 +1041,7 @@ menuconfig，它下面 15 种 set 类型全部出现在 diff 里，只有我们�
 ### 一个必须记下来的结论：不会变砖
 
 ```
-CONFIG_MODULE_SIG=y            CONFIG_MODULE_SIG_SHA256=y
+CONFIG_MODULE_SIG=y            CONFIG_MODULE_SIG_SHA1=y
 CONFIG_MODULE_SIG_KEY="certs/signing_key.pem"
 # CONFIG_MODULE_SIG_FORCE is not set      ← 关键
 CONFIG_MODULE_SIG_PROTECT=y

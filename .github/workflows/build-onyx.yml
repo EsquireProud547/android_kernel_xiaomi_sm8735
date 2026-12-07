@@ -18,21 +18,18 @@ name: Build Onyx Kernel
 #
 # What had to change for 6.6.142, and why:
 #
-#   * Both patches were regenerated for this tree, because the code they touch
-#     is identical but the line numbers moved:
-#       - droidspaces_sysvipc.patch   sched.h hunks +1 / +6 lines
-#       - libbpf_strchr_const.patch   libbpf.c +14 lines, Makefile:89 -> :88
-#     Both verified to apply with `patch -p1` at ZERO offset and ZERO fuzz.
+#   * droidspaces_sysvipc.patch was regenerated for this tree: the code it
+#     touches is identical, only the sched.h line numbers moved (+1 / +6).
+#     Verified to apply with `patch -p1` at ZERO offset and ZERO fuzz.
+#     An earlier libbpf_strchr_const.patch was removed: tools/lib/bpf/Makefile
+#     forces -std=gnu89 and the local variable is const char *, so the patch
+#     was a no-op on this tree (verified: bare and patched builds both rc=0).
 #
-#   * A third patch, extract_cert_pkcs11_engine.patch, fixes an upstream
-#     regression in 6.6.142 rather than a porting difference. Upstream
-#     64282a745897 wrapped key_pass's declaration in '#ifdef USE_PKCS11_ENGINE'
-#     but left its only use behind '#ifdef OPENSSL_IS_BORINGSSL'. Nothing in
-#     kbuild defines USE_PKCS11_ENGINE, so certs/extract-cert.c -- a host tool,
-#     built because CONFIG_MODULE_SIG_KEY is set -- cannot compile at all
-#     against a stock OpenSSL. That commit is present in 6.6.142 and absent in
-#     6.6.82, which is why the other tree builds and this one did not. The
-#     step below compiles the tool immediately after patching it, so a future
+#   * extract_cert_pkcs11_engine.patch fixes a host-tool build failure on
+#     modern OpenSSL (3.x/4.x removed the ENGINE API from libcrypto, so
+#     certs/extract-cert.c fails at LINK time with undefined ENGINE_* symbols).
+#     It is applied at CI time, not committed to the source tree. The step
+#     below compiles and links the tool immediately after patching, so a future
 #     upstream fix or a new break shows up in seconds instead of 1500 objects
 #     into the build.
 #
@@ -48,12 +45,11 @@ name: Build Onyx Kernel
 #     android.googlesource.com, which is a much larger version gap, and is the
 #     only GKI profile still published there.
 #
-#   * Module signing is SHA-256 here, not SHA-512. This is not a choice made in
-#     this file: 6.6.142's gki_defconfig sets CONFIG_MODULE_SIG_SHA256=y
-#     explicitly, overriding the Kconfig default of MODULE_SIG_SHA512. The
-#     6.6.82 tree set no choice at all and therefore got SHA-512. Both are
-#     stock base behaviour; do not "fix" it in a fragment, that is a gate 1
-#     override.
+#   * Module signing follows the stock base: gki_defconfig sets no
+#     MODULE_SIG_SHA* choice, so Kconfig's default SHA-1 is used
+#     (CONFIG_MODULE_SIG_HASH="sha1"). MODULE_SIG_FORCE stays off, which lets
+#     stock vendor_dlkm modules load. This is base behaviour; do not "fix" it
+#     in a fragment, that is a gate 1 override.
 #
 #   * .gitignore had TWO rules that swallow the CI directory -- line 13 `.*`
 #     (matches .github/ itself) and line 40 `*.patch` (matches
@@ -265,33 +261,21 @@ jobs:
             echo "  BTF_TAG supported (>= 1.23)"
           fi
 
-      - name: Patch libbpf for modern host compilers
-        run: |
-          # CONFIG_DEBUG_INFO_BTF pulls in tools/bpf/resolve_btfids, which links
-          # tools/lib/bpf. That code fails to build with a current host compiler
-          # (strchr is const-correct in C23) and tools/lib/bpf/Makefile:88 uses
-          # `override CFLAGS += -Werror`, so it is fatal. One-line cast fixes it.
-          if grep -q 'next_path = (char \*)strchr' tools/lib/bpf/libbpf.c; then
-            echo "already patched"
-          else
-            patch -p1 --forward < .github/actions/libbpf_strchr_const.patch
-          fi
-
       - name: Patch extract-cert for stock OpenSSL
         run: |
           # certs/extract-cert.c is a HOST tool, built because gki_defconfig sets
-          # CONFIG_MODULE_SIG_KEY="certs/signing_key.pem". It does not compile
-          # at 6.6.142:
+          # CONFIG_MODULE_SIG_KEY="certs/signing_key.pem". With a modern host
+          # OpenSSL (3.x/4.x) the ENGINE API is no longer in libcrypto, so the
+          # unpatched file fails at LINK time:
           #
-          #   certs/extract-cert.c:152:7: error: use of undeclared identifier 'key_pass'
+          #   undefined reference to `ENGINE_load_builtin_engines`
+          #   undefined reference to `ENGINE_by_id` / `ENGINE_init` / `ENGINE_ctrl_cmd`
           #
-          # Upstream commit 64282a745897 wrapped key_pass's declaration in
-          # '#ifdef USE_PKCS11_ENGINE' to silence -Wunused-but-set-global,
-          # reasoning that key_pass "is only used with the OpenSSL engine API".
-          # The use, however, sits in a branch guarded only by
-          # '#ifdef OPENSSL_IS_BORINGSSL'. Nothing in the kbuild system defines
-          # USE_PKCS11_ENGINE, so with a stock (non-BoringSSL) host OpenSSL the
-          # declaration is compiled out while its only use is compiled in.
+          # The patch confines the whole ENGINE-based PKCS#11 branch (and its
+          # drain_openssl_errors() helper) to USE_PKCS11_ENGINE, which nothing in
+          # kbuild defines, and turns the stock-OpenSSL case into a clear error.
+          # key_pass is guarded at both declaration and use in this tree; the
+          # older "undeclared identifier" report was environment-specific.
           #
           # Not gated on enable_btf: this is the module signing path, not BPF.
           # Not allowed to fail silently either -- without it the build dies in
@@ -304,9 +288,9 @@ jobs:
           # Prove the tool actually builds here, with the host OpenSSL this
           # runner has, instead of finding out 1500 objects into the build.
           if gcc -o /dev/null certs/extract-cert.c -lcrypto 2>/tmp/extract-cert.err; then
-            echo "  extract-cert.c compiles against the host OpenSSL"
+            echo "  extract-cert.c compiles and links against the host OpenSSL"
           else
-            echo "::error::extract-cert.c still does not compile:"
+            echo "::error::extract-cert.c still does not compile and link:"
             cat /tmp/extract-cert.err
             exit 1
           fi
