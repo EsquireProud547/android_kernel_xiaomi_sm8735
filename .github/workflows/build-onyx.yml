@@ -4,7 +4,7 @@ name: Build Onyx Kernel
 # flashable AnyKernel3 zip.
 #
 # Migrated from kernel_xiaomi_sm8735 (which holds android15-6.6 @ 6.6.82) to
-# this tree, which is branch `seventeen` @ 6.6.142. The pipeline design is
+# this tree, which is branch `seventeen` @ 6.6.144. The pipeline design is
 # unchanged; what follows is the list of things that genuinely differ.
 #
 # Carried over from gki-clo's build-capybara.yml and from the 6.6.82 pipeline:
@@ -16,7 +16,7 @@ name: Build Onyx Kernel
 # three gates, so a fragment that does not take effect fails the build instead
 # of silently disabling a feature.
 #
-# What had to change for 6.6.142, and why:
+# What had to change for 6.6.144, and why:
 #
 #   * droidspaces_sysvipc.patch was regenerated for this tree: the code it
 #     touches is identical, only the sched.h line numbers moved (+1 / +6).
@@ -33,11 +33,11 @@ name: Build Onyx Kernel
 #     upstream fix or a new break shows up in seconds instead of 1500 objects
 #     into the build.
 #
-#   * SUSFS still comes from susfs4ksu's `gki-android15-6.6` branch. There is no
-#     android17-6.6 branch, but that patch does apply to 6.6.142 (19 hunks, 0
-#     failures, 1 hunk at fuzz 1). The branch head is tracked on purpose, not
-#     pinned to a commit, and the commit that was actually used is recorded in
-#     SUSFS_STATUS rather than assumed.
+#   * SUSFS comes from susfs4ksu's `gki-android15-6.6` branch, tracked at its
+#     head (not pinned). The current patch touches 28 files and applies with
+#     zero failures (4 hunks at offsets, max 114, 0 fuzz); it reports
+#     SUSFS_VERSION v2.4.0 with 10 sub-options. The SHA actually used is kept in
+#     SUSFS_STATUS; gate 3 fails the build if CONFIG_KSU_SUSFS is missing.
 #
 #   * AutoFDO now uses the profile that ships IN THIS TREE
 #     (android/gki/aarch64/afdo/kernel.afdo, collected on 6.6.129) instead of
@@ -240,7 +240,7 @@ jobs:
           sudo apt-get install -y -qq \
             ccache flex bison libncurses-dev libssl-dev libelf-dev \
             cpio wget curl jq git zip unzip bc \
-            gcc g++ make device-tree-compiler python3
+            gcc g++ make device-tree-compiler python3 gawk
 
       - name: Install pahole for BTF
         run: |
@@ -395,23 +395,10 @@ jobs:
           # without editing this file, so tracking the head is the intended
           # behaviour.
           #
-          # susfs_dev picks between two branches. They have DIVERGED, not
-          # simply moved apart: both contain the same SUS_KSTAT work under
-          # different SHAs, and dev has additionally synced against upstream
-          # KernelSU main (last such sync 2026-10-12). They are not in
-          # fast-forward relation, so this is a choice, not a "newer" toggle.
-          #
-          # Measured on this tree, both apply identically:
-          #
-          #     stable  19 hunks, 1 at fuzz 1, 0 failures, max offset -24
-          #     dev     19 hunks, 1 at fuzz 1, 0 failures, max offset -24
-          #
-          # Both carry the same patch file name, and both report
-          # SUSFS_VERSION "v2.3.0", so the App shows the same version either
-          # way and only the branch name in SUSFS_STATUS tells them apart.
-          #
-          # dev is the less-tested of the two. That is the whole trade: fresher
-          # KernelSU sync versus a branch that has been settling longer.
+          # A single branch is used: env.SUSFS_BRANCH (gki-android15-6.6),
+          # tracked at its head. There is no susfs_dev selector. As of
+          # 2026-12-07 the patch touches 28 files, applies with 0 failures
+          # (4 hunk offsets, max 114, 0 fuzz) and reports SUSFS_VERSION v2.4.0.
           #
           # If a future upstream commit stops applying, that is visible rather
           # than silent: SUSFS_STATUS is recorded, and gate 3 below fails the
@@ -434,7 +421,7 @@ jobs:
               echo "SUSFS_STATUS=applied ($SUSFS_BRANCH @ $(git -C susfs4ksu rev-parse --short HEAD))" >> $GITHUB_ENV
             else
               echo "SUSFS_STATUS=patch-failed ($SUSFS_BRANCH)" >> $GITHUB_ENV
-              echo "::warning::SUSFS patch from $SUSFS_BRANCH did not apply to 6.6.142; gate 3 will fail the build"
+              echo "::warning::SUSFS patch from $SUSFS_BRANCH did not apply to 6.6.144; gate 3 will fail the build"
             fi
           else
             echo "SUSFS_STATUS=clone-failed ($SUSFS_BRANCH)" >> $GITHUB_ENV
@@ -448,7 +435,7 @@ jobs:
           # shift task_struct offsets -> no vendor-module bootloop.
           # This is the one patch that is NOT allowed to fail silently.
           #
-          # Regenerated for 6.6.142; verified to apply with zero offset and zero
+          # Regenerated for 6.6.144; verified to apply with zero offset and zero
           # fuzz. This tree also has CONFIG_GKI_DYNAMIC_TASK_STRUCT_SIZE=y, but
           # that is orthogonal: it allocates the vendor area after
           # sizeof(task_struct), so it cannot shift fields inside the struct.
@@ -469,13 +456,13 @@ jobs:
           # preprocessed text and never invokes the compiler, which is what
           # makes that guard sufficient.
           #
-          # The one change made here: upstream's android15-6.6 revision has a
-          # typo, "-/* Caller made space either from:" -> "+:/* Caller made
-          # space either from:->", which lands a stray "->" in a comment in
-          # net/ipv4/tcp_input.c. The other four revisions in that directory
-          # (5.10, 5.15, 6.1, 6.12) do not have it, so it is an isolated slip
-          # in this one file, not an intended annotation. Corrected in the copy
-          # we ship; the hunk then becomes a no-op that patch accepts.
+          # The copy shipped here was regenerated for this tree (43 hunks).
+          # Upstream's android15-6.6 revision has a typo that lands a stray
+          # "->" in a comment in net/ipv4/tcp_input.c; that hunk was dropped
+          # rather than "corrected into a no-op", so hunk line numbers and blob
+          # hashes differ from upstream. The two UAPI edits are rtnetlink.h's
+          # RTAX_FEATURE_MASK and inet_diag.h's tcp_bbr_info; both keep their
+          # __GENKSYMS__ branches unchanged.
           echo "Applying BBRv3 backport..."
           patch -p1 --forward < .github/actions/bbrv3_backport.patch
           echo "BBR3_STATUS=applied" >> $GITHUB_ENV

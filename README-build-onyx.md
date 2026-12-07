@@ -1,10 +1,10 @@
-# build-onyx（seventeen @ 6.6.142）
+# build-onyx（seventeen @ 6.6.144）
 
 本文记录本仓库 `.github/workflows/build-onyx.yml` 的实现。
 
-- **树**：`seventeen` @ `6.6.142`，远端唯一分支就是 `seventeen`
+- **树**：`seventeen` @ `6.6.144`，远端唯一分支就是 `seventeen`
 - **设备**：REDMI Turbo 4 Pro / POCO F7（Xiaomi SM8735 onyx），ARMv9.2-A 全大核架构，仅 aarch64
-- **来源**：从 `kernel_xiaomi_sm8735`（`oss` @ `6.6.82`）整套迁移而来
+- **来源**：从 `kernel_xiaomi_sm8735`（6.6.82 基线）整套迁移而来
 
 `anykernel/AK3-NOTES.md` 记录 AnyKernel3 打包注意事项，**改 `tools/` 前必读**。
 
@@ -20,7 +20,7 @@
 `droidspaces_sysvipc.patch` 在本树上用「改文件 → `diff -u` → 写成 patch →
 `patch --dry-run` 复验」的方式重新生成，代码逐字未变、只有 `sched.h` 行号移动：
 
-| 补丁 | 6.6.82 | 6.6.142 |
+| 补丁 | 6.6.82 | 6.6.144 |
 |---|---|---|
 | `droidspaces_sysvipc.patch` | `sched.h` hunk @ 1075 / 1524 | hunk @ 1076 / 1530（+1 / +6） |
 
@@ -32,15 +32,16 @@
 ### 1.2 SUSFS：分支名对不上，但补丁能用；**不钉 commit**
 
 susfs4ksu **没有 android17-6.6 分支**，它唯一的 6.6 分支是 `gki-android15-6.6`。
-实测该分支的补丁套到 6.6.142 上：
+实测该分支的补丁套到 6.6.144 上：
 
 ```
-19 hunks succeeded, 0 FAILED, exit 0
-仅 fs/proc/base.c 的 hunk #4 落在 fuzz 1（offset 148）
+28 files patched, 0 FAILED, exit 0
+4 个 hunk 落在 offset（最大 114，security/selinux/hooks.c），0 fuzz
+补丁当前报告 SUSFS_VERSION v2.4.0，含 10 个子选项
 ```
 
 **刻意不钉 commit**，始终跟踪分支头，这样上游修复不需要改本仓库就能生效。
-代价是上游某次改动可能让补丁套不上 6.6.142——所以做了两件事保证"响而不静"：
+代价是上游某次改动可能让补丁套不上 6.6.144——所以做了两件事保证"响而不静"：
 
 - 实际用到的 commit 记进 `SUSFS_STATUS`（`applied (a0f9c59e)` 这种形式）；
 - 套用失败时闸门 3 会因为 `CONFIG_KSU_SUSFS` 掉失而**硬失败**。
@@ -52,13 +53,13 @@ susfs4ksu **没有 android17-6.6 分支**，它唯一的 6.6 分支是 `gki-andr
 
 ### 1.3 AutoFDO：改用树内档案
 
-本树**自带** `android/gki/aarch64/afdo/kernel.afdo`（4.1 MB，采集自 **6.6.129**，
+本树**自带** `android/gki/aarch64/afdo/kernel.afdo`（4.1 MB，采集自 **6.6.142**，
 Pixel 10）。这比旧流水线从 `android.googlesource.com` 下载好得多：
 
-| | 旧（6.6.82） | 新（6.6.142） |
+| | 旧（6.6.82） | 新（6.6.144） |
 |---|---|---|
 | 来源 | 上游下载 `android15-6.6` GKI 档案 | 树内 `android/gki/aarch64/afdo/` |
-| 采集版本 | 6.6.x（差距大） | 6.6.129（**差 13 个 patchlevel**） |
+| 采集版本 | 6.6.x（差距大） | 6.6.142（**差 2 个 patchlevel**） |
 
 探测过 `android16-6.6`(404) / `android16-6.12`(400) / `android17-6.6`(404)，
 上游只剩 `android15-6.6` 一个 GKI 档案。仍然非致命，缺失则跳过。
@@ -112,7 +113,7 @@ git ls-files --cached .github/actions/    # 三个文件都必须在
 
 ### 1.6 新树独有：`GKI_DYNAMIC_TASK_STRUCT_SIZE`
 
-本树多了一套 kABI 机制，`gki_defconfig:190` 有
+本树多了一套 kABI 机制，`gki_defconfig:114` 有
 `CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX=1024`。它和 Droidspaces 补丁**正交**，不会冲突：
 
 - 动态 vendor 区在 `sizeof(struct task_struct)` **之后**
@@ -160,7 +161,7 @@ config 合成（闸门 1/2/3 全过），不是照着文档抄。
 ## 2. 配置合成
 
 ```
-  gki_defconfig                     stock GKI 6.6.142 基线（796 行）
+  gki_defconfig                     stock GKI 6.6.144 基线（794 行）
     + onyx_gki.fragment             Capybara 调优
     + vendor/onyx_perf.config 的 =y 行（构建时生成）
     + onyx_susfs.fragment           仅当 enable_susfs
@@ -192,7 +193,7 @@ config 合成（闸门 1/2/3 全过），不是照着文档抄。
 
 | 符号 | 值 |
 |---|---|
-| `CONFIG_HZ` | 250（默认，支持手动选择 100 / 250 / 300 / 1000） |
+| `CONFIG_HZ` | 250（默认；脚本支持 100/250/300/1000，CI 只暴露 250/300） |
 | `CONFIG_LTO_CLANG_THIN` | y（`CONFIG_CFI_CLANG=y`，所以不能用 FullLTO） |
 | `CONFIG_ZRAM_DEF_COMP` | `"lz4"` |
 | `CONFIG_SYSVIPC` | y |
@@ -211,12 +212,12 @@ config 合成（闸门 1/2/3 全过），不是照着文档抄。
 | 前提 | 满足方式 |
 |---|---|
 | 不被 `DEBUG_INFO_REDUCED` 阻断 | 基线自带 `DEBUG_INFO_REDUCED=n`，闸门 2 的 `olddefconfig` 结果里断言 |
-| pahole ≥ 1.21 | `:138` 装 `dwarves`；过旧则降级为无 BTF，不硬失败 |
+| pahole ≥ 1.21 | 依赖安装步骤装 `dwarves`；过旧则降级为无 BTF，不硬失败 |
 
 - 依赖出处：`lib/Kconfig.debug:380`
   `depends on !DEBUG_INFO_DWARF5 || PAHOLE_VERSION >= 121`；本树实测 pahole **132**。
 - `CONFIG_MODULE_ALLOW_BTF_MISMATCH` 是**必需项**：手机 `vendor_dlkm` 里那些原厂
-  预编译模块的 BTF 必然和我们编出来的不一致，`kernel/bpf/btf.c:7373-7390` 会直接
+  预编译模块的 BTF 必然和我们编出来的不一致，`kernel/bpf/btf.c:7388-7397` 会直接
   拒绝加载。
 - `.BTF` 在 `scripts/link-vmlinux.sh` 里被标为 `alloc,readonly`，所以
   `objcopy -O binary` 之后仍在 `Image` 里。Build 步骤新增了 `readelf -S out/vmlinux`
@@ -254,9 +255,14 @@ grep -E '^CONFIG_[A-Za-z0-9_]+=y$' "$VENDOR_FRAGMENT" > vendor_builtin.fragment
 
 ## 5. AnyKernel3
 
-- 脚本来自上游 `020dfec`，**7 个二进制保持 aarch64**（复制后已逐个 `file` 复核）。
-- `anykernel.sh`：变量全大写、`do.devicecheck=0`、`NO_MAGISK_CHECK=1`、
-  `IS_SLOT_DEVICE=auto`、init_boot 自动分流。
+- 脚本同步至上游 `41f04bd`（2026-10-27）：`ak3-core.sh`、`update-binary`、
+  `updater-script`（`AK_BASE_VERSION=20261027`）；**7 个二进制保持 aarch64**
+  （逐个 `file` 复核，未从上游覆盖）。
+- `anykernel.sh` 是设备私有文件，**不随上游同步**：变量全大写、`do.devicecheck=0`、
+  `NO_MAGISK_CHECK=1`、`IS_SLOT_DEVICE=auto`，以及 slot-aware 的 init_boot 分流
+  （上游通用模板没有等价逻辑，删掉会在 init_boot 设备上误走 ramdisk 路径而中止）。
+- 上游 41f04bd 的 `magiskboot sign-avb1` 需较新二进制；本包无 `avb/`/`chromeos/`，
+  该路径休眠，当前刷机不受影响；详见 `AK3-NOTES.md`。
 - `kernel.string` 在打包时被 `sed` 注入真实版本串，不会变陈旧。
 - 打包：`zip -r9 "../$ZIP_NAME" ./* -x '*.md' '*placeholder'`，**`LICENSE` 刻意保留**。
 - ⚠️ **绝对不要**用上游 master 的 `tools/` 覆盖：它只提供 32 位 ARM，而 SM8735
@@ -326,24 +332,6 @@ PFRA 换页时会被查询——它改变的是运行时决策，不是诊断输
 
 ---
 
-## 9. 与 6.6.82 那棵树的关系
-
-| | `kernel_xiaomi_sm8735` | 本树 |
-|---|---|---|
-| 分支 / 版本 | `oss` @ 6.6.82 | `seventeen` @ **6.6.142** |
-| 模块签名 | SHA-1（Kconfig 默认） | SHA-1（基线一致，未改） |
-| AutoFDO | 上游下载 android15-6.6 | **树内档案**（采集自 6.6.129） |
-| kABI 机制 | `ANDROID_KABI_RESERVE` | 同上，**外加** `GKI_DYNAMIC_TASK_STRUCT_SIZE` |
-| dtsi | 160（无 onyx） | 160（无 onyx） |
-| 配置合成 | 官方 Kleaf + 三闸门 | **相同，未改动** |
-| 调试裁剪 | 保留（`reduce_debug`） | **已删除**（它就是变砖元凶，见 §11） |
-| Droidspaces 配置 | 旧版 GKI 块 | **跟上 2026-10-04 上游**，见 §1.7 |
-
-6.6.82 那棵树仍在维护，两套并行。本树的裁剪删除**没有**同步过去，
-所以那棵树上的 `reduce_debug` 仍然是默认开启的。
-
----
-
 ## 10. CI 实跑记录
 
 | 运行 | 结果 | 停在哪 |
@@ -353,10 +341,10 @@ PFRA 换页时会被查询——它改变的是运行时决策，不是诊断输
 | `logs_101178482014` | ❌ | 第 15 步 Build：`certs/extract-cert.c:152: error: use of undeclared identifier 'key_pass'` |
 | `logs_101188129967` | ✅ | 19/19 步全过，产物 `Onyx-Kernel-v4-20261005.zip`（19M，97 个模块） |
 | `logs_101213666886` | ✅ | 19/19 步全过，**刷入后设备正常开机**（LTO/AutoFDO/裁剪 三者全关） |
-| 第五次（排除法） | ✅ | 只关裁剪、保留 LTO + AutoFDO，**设备正常开机、功能全正常** → 定位到裁剪 |
+| 第六次（排除法） | ✅ | 只关裁剪、保留 LTO + AutoFDO，**设备正常开机、功能全正常** → 定位到裁剪 |
 
-前三次分别对应本文 §1.5、§12（第二次）、§14（第三次）。第四次见 §15、§17；
-第五次（开机成功）见 §11。
+前两次失败分别对应 §1.5 与本节第二次段落；extract-cert 那次见 §14。
+后续运行见 §11、§15、§17。
 
 **第一次**：`.gitignore` 有两条规则吞掉 CI 目录（`.*` 和 `*.patch`），我只处理了
 一条。补丁文件从未进仓库，但 `git status` 是干净的，工作流照常入库。详见 §1.5。
@@ -428,10 +416,10 @@ offset 100663232     AVB footer（AVBf）
 
 ### 对比结果
 
-总差异 936 行，但其中 **689 项是官方 `=m` 的 vendor 模块**
-（`MMC_CQHCI`、`ARM_SMMU`、`COMMON_CLK_QCOM`…），它们由 `vendor_dlkm` 加载，
-GKI-only 构建里没有是**正常形态**。另有 503 项是这些模块的子选项（`SENSORS` 157 个等），
-同样属于结果而非原因。
+总差异 936 行（两套各约 7900 行的 diffconfig 输出）。其中官方的 `=m` vendor 模块
+（`MMC_CQHCI`、`ARM_SMMU`、`COMMON_CLK_QCOM`…）由 `vendor_dlkm` 加载，GKI-only
+构建里没有是**正常形态**；`SENSORS` 等模块的子选项也属结果而非原因。两组统计有重叠，
+不要相加。
 
 **真正有意义的差异只有 8 组：**
 
@@ -477,7 +465,7 @@ flags            = 0
 无法从配置对比直接定案，但**官方唯一没做、而我们做了的两件事就是 ① 和 ②**，
 两者都改变代码生成，且都会放大错误优化的后果：
 
-- AutoFDO 档案采自 **6.6.129 + GKI 配置**，却用到了 **6.6.142 + 小米配置**上，
+- AutoFDO 档案采自 **6.6.142 + GKI 配置**，却用到了 **6.6.144 + 小米配置**上，
   隔了 13 个 patchlevel 和一整套完全不同的配置，函数内偏移对不上
 - 官方用 `LTO_NONE`，我们用 ThinLTO
 
@@ -506,7 +494,7 @@ flags            = 0
 日志里还会打一行 `CODEGEN: clang ... / LTO=... / AutoFDO=...`，
 一眼能看出这次跑的是什么设置。
 
-### 第四次运行：开机成功（三个变量同时变）
+### 第五次运行：开机成功（三个变量同时变）
 
 用户在 `enable_thinlto=false` + `enable_autofdo=false` + `reduce_debug=false`
 下重跑，**设备正常开机**。截图确认：
@@ -524,7 +512,7 @@ SUSFS      v2.3.0（9 项功能全部就位）
 
 这一轮同时动了三个变量，所以当时还不能定论，只能说"某个被关掉的东西是凶手"。
 
-### 第五次运行：排除法定论
+### 第六次运行：排除法定论
 
 用户用单一变量法逐项恢复，先只关裁剪、保留 LTO + AutoFDO：
 
@@ -625,7 +613,7 @@ Invalid workflow file: .github/workflows/build-onyx.yml#L1
 ```
 
 `inputs.*` 通过 `env:` 传入，脚本里用 `$ENABLE_SUSFS` 这样的普通 shell 变量。
-最大的步骤现在只剩 Package 的 3075 字符。
+最大的步骤是 Package（约 3.5K 字符），仍远低于 GitHub 的 21000 上限。
 
 ### 副作用比预期好：现在能本地跑了
 
@@ -699,7 +687,7 @@ make[1]: *** [Makefile:252：__sub-make] 错误 2
 ```
 BakaSU setup.sh → clone Baka-SU/BakaSU → kernel/ 软链到 drivers/kernelsu
   └─ Baka-SU/BakaSU 本身就是带 SUSFS 的 KernelSU fork
-     它的 kernel/Kconfig 已经包含 config KSU_SUSFS + 9 个子选项（实测 10 处定义）
+     它的 kernel/Kconfig 已经包含 config KSU_SUSFS + 10 个子选项（共 11 个定义）
 susfs4ksu 50_add_susfs → 只提供内核侧那一半
   └─ fs/、drivers/input/、security/selinux/、kernel/kallsyms.c、reboot.c、sys.c
      以及拷贝进来的 include/linux/susfs*.h 与 fs/susfs.c
@@ -735,7 +723,7 @@ OpenSSL 3.x/4.x 把 ENGINE 实现从 libcrypto 里移除了，头文件仍声明
 需要更正早先的记录：本树中 `key_pass` 的**声明（80–81 行）与使用（152–154 行）**
 都被 `#ifdef USE_PKCS11_ENGINE` 包住；早期 CI 日志里的
 `error: use of undeclared identifier 'key_pass'` 依赖当时的宿主环境，
-在本机 6.6.142 + OpenSSL 4.1.1 上**复现不出来**。可复现的失败是上面的 ENGINE_* 链接错误。
+在本机 6.6.144 + OpenSSL 4.1.1 上**复现不出来**。可复现的失败是上面的 ENGINE_* 链接错误。
 
 ### 修法
 
@@ -890,13 +878,14 @@ genksyms 分支展开后与打补丁前**逐字节相同** → CRC 不变 → �
 这依赖"genksyms 只消费预处理文本、从不调用编译器"（`scripts/Makefile.build:130`），
 和 Droidspaces sysvipc 补丁是同一套机制。
 
-唯一的 UAPI 改动：`rtnetlink.h` 的 `RTAX_FEATURE_MASK` 增加了两个**原本未使用**的位
-（`TCP_USEC_TS` = 1<<4、`ECN_LOW` = 1<<5），已有位不变，旧 userspace 掩码仍有效。
+UAPI 改动有两处：`rtnetlink.h` 的 `RTAX_FEATURE_MASK` 增加两个**原本未使用**的位
+（`TCP_USEC_TS` = 1<<4、`ECN_LOW` = 1<<5），以及 `inet_diag.h` 扩展
+`struct tcp_bbr_info` 并新增 `enum tcp_bbr_phase`（+25 行）。新增字段包在
+`#ifndef __GENKSYMS__` 内，genksyms 分支不变；已有位和旧 userspace 掩码仍有效。
 
-**修正了上游一处笔误**：`android15-6.6` 那版有个 `-: ->` 把 `->` 写进了注释。
-另外四版（5.10/5.15/6.1/6.12）都没有这个写法，全仓库也只出现这一次，
-判定为孤立笔误而非有意标注。修正后该 hunk 变成空操作，`patch` 接受，
-其余部分与上游逐字节相同。
+**上游笔误的处理**：`android15-6.6` 那版有个把 `->` 写进注释的笔误（其余四版
+5.10/5.15/6.1/6.12 没有）。本仓库**删除了那个 hunk**，而不是"修正成空操作"；
+补丁是针对本树重新生成的（43 个 hunk），因此 hunk 行号和 index 哈希与上游不同。
 
 验证：`net/ipv4/` 编译零错误，`tcp_bbr3.o` 337K，bbr3 全部函数符号就位。
 
@@ -949,8 +938,9 @@ BBRv3 与 NTSync 均已在真机完整刷入并通过实机验证，系统运行
 ## 19. 配置审计：我们相对纯基线改了什么
 
 用 `diffconfig` 对比「`gki_defconfig` 单独生成的 `.config`」与「我们完整流水线
-生成的 `.config`。2026-12-07 实测为 **91 行差异**（30 项改变、61 项新增、0 项删除），
-全部是 `n -> y` 或选择组切换，没有一项是关掉基线已有的东西。
+生成的 `.config`」。2026-12-07 实测为 **91 行差异**（30 项值改变、61 项新增、0 项删除）。
+30 项值改变均为 `n -> y` 或 choice 切换；61 项新增是基线里不存在的新符号，其中约一半
+本身是 `n`（内部/子符号）。没有一项关掉基线已有的东西。
 注意：KSU/SUSFS 等符号来自 CI 时拉取的移动分支，行数会随上游变化；
 下面的清单只是骨架，完整 diff 请现场用 `scripts/diffconfig` 生成，不要照抄数字。
 
@@ -958,13 +948,13 @@ BBRv3 与 NTSync 均已在真机完整刷入并通过实机验证，系统运行
 
 ```
  AUTOFDO_CLANG n -> y
- HZ 250 -> 250（或动态可选 250/300）
  LTO_CLANG_THIN n -> y    LTO_NONE y -> n          +LTO y   +LTO_CLANG y
- TCP_CONG_BBR3 n -> y     DEFAULT_BBR3 n -> y      DEFAULT_TCP_CONG "cubic" -> "bbr3"
- NTSYNC n -> y
- BBG n -> y               +CONFIG_LSM 追加 baseband_guard
++TCP_CONG_BBR3 y          +DEFAULT_BBR3 y          DEFAULT_TCP_CONG "cubic" -> "bbr3"
++NTSYNC y
++BBG y                    LSM "...bpf" -> "...bpf,baseband_guard"
  SECURITY_LANDLOCK n -> y BPF_UNPRIV_DEFAULT_OFF n -> y
- ZRAM_DEF_COMP_LZ4 n -> y (默认 LZ4 极速页面解压)
+ ZRAM_DEF_COMP "lzo-rle" -> "lz4"   ZRAM_DEF_COMP_LZ4 n -> y   ZRAM_DEF_COMP_LZORLE y -> n
+ （HZ 默认 250，与上游一致，不出现在 diff 中；CI 可选 300）
 ```
 
 > **注**：
@@ -1025,7 +1015,7 @@ menuconfig，它下面 15 种 set 类型全部出现在 diff 里，只有我们�
 
 **4 个里只有 2 个真的有用**，已从源码层面证实：
 
-- `JOYSTICK_XPAD_FF` / `JOYSTICK_XPAD_LEDS` —— **有效**。`gki_defconfig:409`
+- `JOYSTICK_XPAD_FF` / `JOYSTICK_XPAD_LEDS` —— **有效**。`gki_defconfig:408`
   已有 `CONFIG_JOYSTICK_XPAD=y`，所以这两个开关有真实驱动可用。
 - `INPUT_FINGERPRINT` / `FOD_FINGERPRINT` —— **空壳**。
   `drivers/input/fingerprint/mi_fp/Kconfig` 里 `FINGERPRINT_MI_FP` 是 tristate，
@@ -1121,7 +1111,7 @@ CONFIG_MODULE_SIG_PROTECT=y
 
 在 REDMI Turbo 4 Pro / POCO F7（SM8735 onyx）上，经过前期实机测试与 bisect 验证：
 - **ThinLTO**：已充分验证能在该机型上正常引导开机，且减小内核镜像体积、优化跨函数调用内联；
-- **AutoFDO**：树内自带采自 Android 15 / 6.6.129 权威运行采样的 `android/gki/aarch64/afdo/kernel.afdo`，代码布局优化明显；
+- **AutoFDO**：树内自带采自 Android 15 / 6.6.142 权威运行采样的 `android/gki/aarch64/afdo/kernel.afdo`，代码布局优化明显；
 
 为了避免每次在 GitHub Actions 的 `workflow_dispatch` 界面手动勾选多个容易眼花缭乱的选项：
 - 从工作流 inputs 中精简掉 `enable_autofdo` 和 `enable_thinlto` 开关；
@@ -1154,7 +1144,7 @@ CONFIG_MODULE_SIG_PROTECT=y
 - **6.6 兼容性与编译验证**：
   - 在 `stock_onyx.config` + clang 23 `LLVM=1` 下全量编译通过：`lib/zstd/**`、`crypto/zstd.o`、`drivers/block/zram/zram.o`、`fs/btrfs/zstd.o`、`fs/f2fs/compress.o`；
   - upstream 自带 `contrib/linux-kernel` 的 `make test` 通过（freestanding 转换 + sanitizer 校验）；
-  - 本仓库 CI（clang-r614150、ThinLTO + AutoFDO、97 个模块、3/3 配置闸门）出包成功。
+  - 本仓库 CI（当时 clang-r614150，现为 clang-r639965；ThinLTO + AutoFDO、97 个模块、3/3 配置闸门）出包成功。
 - **kABI 证明与向后兼容性**：
   - 导出符号集合与 1.5.7 **完全一致（48 个）**，无新增、无删除；
   - `ZSTD_parameters`、`ZSTD_compressionParameters` 等公开结构体布局未变，`ZSTD_CCtx` / `ZSTD_DCtx` 仍为不透明指针；

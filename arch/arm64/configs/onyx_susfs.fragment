@@ -13,8 +13,8 @@
 #   BakaSU's kernel/setup.sh clones github.com/Baka-SU/BakaSU, symlinks its
 #   kernel/ directory to drivers/kernelsu, and wires it into drivers/Makefile
 #   and drivers/Kconfig. Baka-SU/BakaSU is itself a SUSFS-enabled KernelSU
-#   fork: its kernel/Kconfig already contains `config KSU_SUSFS` plus all nine
-#   sub-options (verified by counting: 10 `config KSU_SUSFS*` definitions).
+#   fork: its kernel/Kconfig already contains `config KSU_SUSFS` plus all ten
+#   sub-options (11 `config KSU_SUSFS*` definitions as of 2026-12-07).
 #
 #   susfs4ksu's 50_add_susfs_in_gki-android15-6.6.patch then supplies the
 #   kernel-side half -- hooks in fs/, drivers/input/, security/selinux/,
@@ -32,11 +32,11 @@
 # the build. That is the intended behaviour: a silently dead SUSFS is worse
 # than a failed build.
 #
-# NOTE on the branch name: this tree is 6.6.142 on branch `seventeen`, and
+# NOTE on the branch name: this tree is 6.6.144 on branch `seventeen`, and
 # susfs4ksu has no android17-6.6 branch. Its only 6.6 branch is
-# `gki-android15-6.6`. That patch was verified to apply to 6.6.142:
-# 19 hunks, 0 failures, exit 0, with exactly one hunk (fs/proc/base.c #4)
-# landing at fuzz 1. The build-onyx.yml step records the actual commit it used
+# `gki-android15-6.6`. That patch was verified to apply to 6.6.144:
+# 28 files, 0 failures, exit 0, with 4 hunks at offsets (max 114) and 0 fuzz.
+# The build-onyx.yml step records the actual commit it used
 # in SUSFS_STATUS, and gate 3 fails the build if the symbols go missing -- so a
 # future upstream change that breaks this is loud, not silent.
 #
@@ -49,13 +49,13 @@
 #   KSU_SUSFS_SUS_MOUNT                  KSU_SUSFS_ENABLE_LOG
 #   KSU_SUSFS_SUS_KSTAT                  KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
 #   KSU_SUSFS_OPEN_REDIRECT              KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
-#   KSU_SUSFS_SUS_MAP
+#   KSU_SUSFS_SUS_MAP                  KSU_SUSFS_PRIORITY_UID_FILTER
 #
-# (9 sub-options, as of commit a0f9c59e. The 6.6.82 tree's copy of this file
-# said "all ten" while listing nine; the count there was never verifiable
-# because susfs4ksu was only present at CI time. Here it was checked once --
-# since the branch is no longer pinned, treat the list as documentation and
-# re-check it if SUSFS behaviour changes.)
+# (10 sub-options as of 2026-12-07; all are "bool ... default y". The branch
+# is not pinned, so treat this list as documentation and re-check it whenever
+# SUSFS behaviour changes. Note KSU_SUSFS is a member of the KernelSU
+# hooking-method choice, not a plain bool: setting it selects the SUSFS inline
+# hook instead of KSU_TRACEPOINT_HOOK.)
 #
 # gki-clo instead appended eight symbols in a blind loop. Three of them --
 # KSU_SUSFS_HAS_MAGIC_MOUNT,

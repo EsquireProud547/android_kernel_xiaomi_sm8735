@@ -1,14 +1,14 @@
 #
 # onyx_gki.fragment - Capybara tuning layered onto the stock Android GKI base
 #
-# Tree: seventeen @ 6.6.142 (Xiaomi REDMI Turbo 4 Pro / POCO F7 - SM8735 onyx). Migrated from the
-# kernel_xiaomi_sm8735 tree, which is android15-6.6 @ 6.6.82. Every symbol
-# below was re-verified to exist in this tree's Kconfig on 6.6.142.
+# Tree: seventeen @ 6.6.144 (Xiaomi REDMI Turbo 4 Pro / POCO F7 - SM8735 onyx). Migrated from the
+# kernel_xiaomi_sm8735 tree (android15-6.6 @ 6.6.82). Every symbol below was
+# re-verified to exist in this tree's Kconfig on 6.6.144.
 #
 # Synthesis order mirrors the official Kleaf mixed-build (build.config.msm.perf
 # + build.config.msm.common):
 #
-#   gki_defconfig                 (stock GKI 6.6.142 base, 796 lines)
+#   gki_defconfig                 (stock GKI 6.6.144 base, 794 lines)
 #     + onyx_gki.fragment         (this file: Capybara tuning)
 #     + vendor/onyx_perf.config   (=y entries only, filtered at build time)
 #     + onyx_susfs.fragment       (only when enable_susfs is true)
@@ -39,9 +39,9 @@ CONFIG_ZRAM_DEF_COMP_LZ4=y
 
 # --- Timer frequency -------------------------------------------------------
 # Injected dynamically via CI fragment (onyx_hz.fragment).
-# Default is HZ_250 (balanced), configurable via workflow_dispatch to
-# 100, 250, 300, or 1000 Hz. Leaving it unhardcoded here avoids choice
-# conflicts during multi-fragment synthesis.
+# Default is HZ_250 (balanced). This script accepts 100/250/300/1000;
+# workflow_dispatch exposes only 250/300. Leaving it unhardcoded here avoids
+# choice conflicts during multi-fragment synthesis.
 
 
 
@@ -180,10 +180,9 @@ CONFIG_NETFILTER_XT_SET=y
 CONFIG_TMPFS_XATTR=y
 
 # --- Droidspaces: macvlan container networking -----------------------------
-# NOT in upstream's documented GKI block. It came from the requirements checker
-# itself: Droidspaces v6.6.0 reports "Macvlan support CONFIG_MACVLAN; required
-# for --net=macvlan" and it was the only remaining miss that was not a
-# deliberate kABI trade-off.
+# Now listed in upstream's optional/recommended GKI block (added 2026-10-10).
+# It originally came from Droidspaces' requirements checker ("Macvlan support
+# CONFIG_MACVLAN; required for --net=macvlan").
 #
 # Why it is safe: MACVLAN (drivers/net/Kconfig:166) is a standalone driver with
 # no `depends on`, and "MACVLAN" does not appear in android/abi_gki_aarch64.stg,
@@ -213,7 +212,7 @@ CONFIG_MACVLAN=y
 # Left off. CONFIG_MEMCG is already =y in the GKI base, so --memory works.
 #
 # CONFIRMED ON DEVICE. Droidspaces v6.6.0's requirements checker on the running
-# 6.6.142 build reports exactly:
+# 6.6.144 build reports exactly:
 #
 #     [x] Memory limit support                        CONFIG_MEMCG
 #     [ ] CPU limit support      CONFIG_CFS_BANDWIDTH, --cpus is skipped
@@ -223,16 +222,16 @@ CONFIG_MACVLAN=y
 # skipped with a warning rather than treated as an error. "All required
 # features found!" So these two stay off deliberately.
 
-# NOTE: upstream's GKI block also lists CONFIG_NETFILTER_XT_TARGET_REJECT. That
-# symbol no longer exists in 6.6; the REJECT target moved to
-# CONFIG_IP_NF_TARGET_REJECT / CONFIG_IP6_NF_TARGET_REJECT (iptables/nftables
-# in 6.6 build xt_REJECT from net/ipv4/netfilter/ipt_REJECT.c), and both are
-# already =y in gki_defconfig. Writing the old name would be dropped by
-# olddefconfig and would then fail the diffconfig gate.
+# Upstream's current GKI block uses CONFIG_IP_NF_TARGET_REJECT and
+# CONFIG_IP6_NF_TARGET_REJECT (the old NETFILTER_XT_TARGET_REJECT name was
+# removed in 2026-11). Both are already =y in gki_defconfig, so nothing is
+# requested here; writing the old name would be dropped by olddefconfig and
+# fail the diffconfig gate.
 #
-# Likewise CONFIG_CGROUP_DEVICE appears in upstream's non-GKI block but not in
-# its GKI block, and upstream's "what breaks if missing" table calls it fatal.
-# It has no Kconfig dependencies in 6.6 and is not in the frozen kABI list, so
+# Likewise CONFIG_CGROUP_DEVICE appears only in upstream's non-GKI block; it
+# was never in its GKI block, and the old "fatal if missing" table was removed
+# in the 2026-12-04 doc rewrite. It has no Kconfig dependencies in 6.6 and is
+# not in the frozen kABI list, so
 # it could be turned on, but stock onyx does not have it either and upstream
 # deliberately omits it from the kABI-tested set. Not added. Say so here rather
 # than leaving the gap unexplained.

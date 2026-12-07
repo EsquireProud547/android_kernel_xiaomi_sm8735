@@ -21,7 +21,7 @@ would bootloop. The fix moves those two fields onto the pre-existing ANDROID_KAB
   - The __GENKSYMS__ path keeps the original reserve fields, so genksyms still sees the
     stable ABI.
 
-Regenerated for THIS tree (seventeen @ 6.6.142) with exact context: `patch -p1` applies
+Regenerated for THIS tree (seventeen @ 6.6.144) with exact context: `patch -p1` applies
 it with no offset and no fuzz. Hunk line numbers moved from the 6.6.82 variant by +1
 (site 1) and +6 (site 2), but the surrounding code is byte-identical, so the change is a
 pure rebase.

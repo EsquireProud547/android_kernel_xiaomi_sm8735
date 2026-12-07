@@ -191,7 +191,9 @@ sphinx_*/
 # Verify after touching this file:
 #   git check-ignore -v .github/workflows/build-onyx.yml \
 #                    .github/actions/droidspaces_sysvipc.patch \
-#                    .github/actions/libbpf_strchr_const.patch
+#                    .github/actions/extract_cert_pkcs11_engine.patch \
+#                    .github/actions/bbrv3_backport.patch \
+#                    .github/actions/ntsync_base.patch
 # Every one of those must exit 1 (not ignored). Do not skip this check.
 # Baseband-guard
 /Baseband-guard/

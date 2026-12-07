@@ -153,7 +153,7 @@ fi
 #
 # Turning BTF *off* is a deliberate override, not a fragment: the base
 # has it as =y, so a fragment saying =n would trip gate 1. It is
-# therefore applied below with the debug reduction, before make.
+# therefore applied below as a direct override, before make.
 BTF_OFF=0
 if [ "$ENABLE_BTF" != "true" ] || [ "${BTF_UNAVAILABLE:-}" = "1" ]; then
   echo "  BTF disabled (input off, or pahole older than v1.21)"
@@ -164,7 +164,7 @@ fi
 
 # ---- AutoFDO (probed BEFORE the merge so it becomes a fragment) --
 # This tree ships its own profile at android/gki/aarch64/afdo/
-# kernel.afdo, collected on 6.6.129 (13 patchlevels from this tree)
+# kernel.afdo, collected on 6.6.142 (2 patchlevels from this tree)
 # on a Pixel 10. Using it is strictly better than the previous
 # pipeline's download: android.googlesource.com/kernel/common only
 # still publishes the android15-6.6 GKI profile, and 6.6.82-era
@@ -343,12 +343,11 @@ echo "  [gate 2/3] no kconfig warnings, out/.config produced"
 # (build.config.msm.common:125)
 #
 # Deviation from the vendor gate, and why: upstream fails on ANY
-# non-"+" line, because the vendor build never touches the config
-# after the merge. We do one deliberate reduction (applied above),
-# and turning CONFIG_UBSAN off makes its children invisible, so
-# diffconfig reports "-UBSAN_BOOL n" for a symbol that was already
-# unset and is merely no longer printed. That is not a dropped
-# request.
+# non-"+" line, because the vendor build never touches the config after
+# the merge. Our only post-merge overrides are dropping
+# CONFIG_UAPI_HEADER_TEST and (optionally) the three BTF symbols; no
+# feature symbol is turned off. Lines shaped "-SYM n" are olddefconfig's
+# normalisation of symbols that were never set, not dropped requests.
 #
 # What must fail is a symbol that was requested ENABLED and did not
 # survive: "-FOO y", "-FOO m" or "-FOO y -> m".
@@ -421,8 +420,9 @@ grep -q "^CONFIG_SYSVIPC=y" out/.config \
   || { echo "::error::CONFIG_SYSVIPC missing -- Droidspaces IPC unavailable"; exit 1; }
 
 if [ "$ENABLE_SUSFS" = "true" ]; then
+  SUSFS_PREV=$(grep '^SUSFS_STATUS=' "$GITHUB_ENV" 2>/dev/null | tail -1 | cut -d= -f2- || true)
   grep -q "^CONFIG_KSU_SUSFS=y" out/.config \
-    && echo "SUSFS_STATUS=applied (CONFIG_KSU_SUSFS=y)" >> $GITHUB_ENV \
+    && echo "SUSFS_STATUS=${SUSFS_PREV:-applied} (CONFIG_KSU_SUSFS=y)" >> $GITHUB_ENV \
     || { echo "::error::SUSFS symbols missing"; exit 1; }
 fi
 

@@ -1,13 +1,14 @@
 AnyKernel3 for Xiaomi REDMI Turbo 4 Pro / POCO F7 (SM8735 onyx)
 ================================================================
 
-Scripts: upstream osm0sis/AnyKernel3 @ 020dfec (2026-09-04)
+Scripts: upstream osm0sis/AnyKernel3 @ 41f04bd (2026-10-27)
 Binaries: aarch64 builds
 
-This directory is byte-identical to the one in kernel_xiaomi_sm8735
-(android15-6.6 @ 6.6.82). It was verified after copying: all seven
-binaries report "ARM aarch64". The flashing logic does not depend on the
-kernel version, so there is nothing version-specific to change here.
+Scripts were refreshed from upstream 020dfec to 41f04bd on 2026-12-07
+(ak3-core.sh, update-binary, updater-script). The seven binaries are still
+the aarch64 set brought over from kernel_xiaomi_sm8735 (android15-6.6 @
+6.6.82); all seven were verified to report "ARM aarch64". anykernel.sh stays
+device-specific (see Device setup below).
 
 --------------------------------------------------------------------------
 ARCHITECTURE: DO NOT "update" tools/ from upstream master
@@ -48,7 +49,9 @@ Safe to take from upstream master:
   - tools/ak3-core.sh
   - META-INF/com/google/android/update-binary
   - META-INF/com/google/android/updater-script
-  - anykernel.sh (device setup lives in ours)
+
+Never take from upstream master:
+  - anykernel.sh -- device setup and the slot-aware init_boot path live in ours
 
 Must NOT be taken from upstream master (arch must stay aarch64):
   - tools/busybox, tools/magiskboot, tools/magiskpolicy,
@@ -64,9 +67,12 @@ Every ELF should report "ARM aarch64". Note that upstream's arch detection in
 setup_bb() only looks for tools/x86 and tools/arm, so the aarch64 binaries must
 live directly in tools/ -- there is no tools/arm64 fallback.
 
-Compatibility check when bumping the scripts: the new ak3-core.sh invokes a
-subset of the magiskboot subcommands the previous one used (it dropped
-"magiskboot supports"), so these binaries remain sufficient.
+Compatibility check: upstream 41f04bd switched AVB signing to
+`magiskboot sign-avb1`, which our aarch64 magiskboot does not implement, and
+dropped the ChromeOS `touch chromeos` marker. Our package carries no `avb/`,
+`chromeos/` or `futility`, so those paths are dormant and current flashing is
+unaffected. Before ever bundling AVB/ChromeOS keys, upgrade the binaries to an
+aarch64 Magisk build that supports those subcommands.
 
 --------------------------------------------------------------------------
 Device setup
@@ -80,3 +86,11 @@ the install path by whether the device has an init_boot partition:
 
 kernel.string is a fallback; build-onyx.yml overwrites it at package time with
 the real release string.
+
+The init_boot test is deliberately slot-aware: it checks four by-name paths
+(with and without `$SLOT`, under both by-name parents) with `-e`, because
+upstream's template is generic and has no equivalent "init_boot exists -> flash
+only the kernel half" branch (its auto-split also needs vendor_kernel_boot plus
+dtb/vendor_ramdisk, which this package does not carry). Hardcoding `_a` or
+testing only `-L` made slot-b and plain-node devices fall into dump_boot and
+abort on "No ramdisk found to unpack".
