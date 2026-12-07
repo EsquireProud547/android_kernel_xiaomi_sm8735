@@ -407,7 +407,7 @@ echo "  [codegen] $(grep -E '^(CONFIG_LTO_NONE|CONFIG_LTO_CLANG_THIN|CONFIG_AUTO
 rm -f "$MERGE_OUT" "$VENDOR_BUILTIN" "$AUTOFDO_FRAGMENT" "$LTO_FRAGMENT" "$NOMOUNT_FRAGMENT" "$HZ_FRAGMENT"
 
 # ---- feature status ----------------------------------------------
-HZ_VAL=$(grep "^CONFIG_HZ=" out/.config 2>/dev/null | cut -d= -f2)
+HZ_VAL=$(grep "^CONFIG_HZ=" out/.config 2>/dev/null | cut -d= -f2 || true)
 if [ -n "$HZ_VAL" ]; then
   echo "HZ_STATUS=${HZ_VAL}Hz" >> $GITHUB_ENV
   echo "  [timer] CONFIG_HZ=${HZ_VAL} (CONFIG_HZ_${HZ_VAL}=y)"
@@ -475,7 +475,9 @@ for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_NOMOUNT CONFIG_HZ CONFIG_LTO_CLANG
   CONFIG_PROFILING CONFIG_PERF_EVENTS CONFIG_BPF_LSM CONFIG_UPROBES \
   CONFIG_LTO CONFIG_LTO_NONE CONFIG_LTO_CLANG CONFIG_LTO_CLANG_THIN \
   CONFIG_DEBUG_INFO_REDUCED CONFIG_UBSAN; do
-  val=$(grep "^${cfg}=" out/.config 2>/dev/null | cut -d= -f2)
+  # grep|cut legitimately fails for symbols absent from .config; with
+  # pipefail that would abort the whole script, so suppress it here.
+  val=$(grep "^${cfg}=" out/.config 2>/dev/null | cut -d= -f2 || true)
   if [ -z "$val" ] && grep -q "^# ${cfg} is not set" out/.config; then val="n"; fi
   [ -n "$val" ] && echo "  $cfg=$val" || echo "  $cfg=NOT SET"
 done
