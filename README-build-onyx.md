@@ -784,14 +784,13 @@ make 层面的，无害。
 
 ## 16. 构建耗时优化
 
-一次 CI 运行的实测分解（总 24m19s）：
+一次 CI 运行的实测分解（早期记录，总 24m19s；步骤已调整）：
 
 | 步骤 | 耗时 | 占比 |
 |---|---|---|
 | Checkout | 5m32s（其中 fetch 5m22s） | 22.7% |
-| Fast cleanup + swap | 3m02s | 12.5% |
 | **Build** | **14m28s** | **59.5%** |
-| 其余 15 步 | 合计 ~1m | — |
+| 其余 14 步 | 合计 ~1m | — |
 
 Build 内部：并行编译 9m05s（ccache 命中 96.67%）→ ThinLTO 链接 4m00s（串行，
 无日志）→ modpost/BTF/kallsyms/Image 58s → 97 个模块链接 25s。
@@ -819,20 +818,16 @@ Build 内部：并行编译 9m05s（ccache 命中 96.67%）→ ThinLTO 链接 4m
 > 如果将来给这个仓库打 tag，浅克隆下 `git rev-list` 对浅窗口之外的 tag
 > 行为会变，届时要重新验证。
 
-### 已做：清理步骤瘦身
+### 已移除：Fast cleanup + swap
 
-`apt-get remove` + `autoremove` 实测 **2m08s**（dpkg 两次全库扫描 209,818 个
-文件），而在这台 runner 上只回收了 `liblldb-20` 和 `liblldb-22` 两个小包。
-`ubuntu-26.04` 镜像根盘 145G、可用约 107G，构建总需求约 45G，磁盘根本不紧张。
-现在这步用 `df -k` 判断，低于 60G 才执行。
+`ubuntu-26.04` runner 根盘 145G、可用约 107G，而一次完整构建实际只需要约 45G；
+`apt-get remove` + `autoremove` 实测 2m08s 却只回收两个小包，10 GiB swap
+在完整构建中始终是 0B 使用。因此整个 `Fast cleanup + swap` 步骤已删除：
+不再无条件 `rm -rf` 预装目录，也不再 `dd` / `mkswap` / `swapon`。
 
-`rm -rf` 那几个目录（dotnet / swift / go / android / powershell / boost）
-**保持无条件**——它们构建完全用不到，删掉是纯收益，不该为省几秒而条件化。
-
-swap 从 20 GiB 降到 10 GiB，`dd` 改用 `status=none`（约省 25s）。
-LTO 链接段是内存峰值，swap 只是兜底；若真出现 OOM，把 `count` 改回
-`20480`，代价 25 秒。**必须用 `dd` 不能用 `fallocate`**——交换文件不允许有空洞，
-ext4 上 fallocate 出来的文件 `swapon` 直接报 `Invalid argument`。
+代价：若未来 ThinLTO 链接真的 OOM，需要把该步骤加回来（10 GiB swap 的
+`dd` 约 25s），或换更大的 runner。当前 15 GiB 内存、无 swap 已实测完整
+编译通过（v89，97 个模块）。
 
 ### 不做：合并四个小步骤
 

@@ -421,7 +421,7 @@ grep -q "^CONFIG_SYSVIPC=y" out/.config \
   || { echo "::error::CONFIG_SYSVIPC missing -- Droidspaces IPC unavailable"; exit 1; }
 
 if [ "$ENABLE_SUSFS" = "true" ]; then
-  SUSFS_PREV=$(grep '^SUSFS_STATUS=' "$GITHUB_ENV" 2>/dev/null | tail -1 | cut -d= -f2- || true)
+  SUSFS_PREV="${SUSFS_STATUS_PREV:-applied}"
   grep -q "^CONFIG_KSU_SUSFS=y" out/.config \
     && echo "SUSFS_STATUS=${SUSFS_PREV:-applied} (CONFIG_KSU_SUSFS=y)" >> $GITHUB_ENV \
     || { echo "::error::SUSFS symbols missing"; exit 1; }
@@ -446,7 +446,7 @@ else
 fi
 
 if grep -q "^CONFIG_BBG=y" out/.config; then
-  BBG_PREV=$(grep '^BBG_STATUS=' "$GITHUB_ENV" 2>/dev/null | tail -1 | cut -d= -f2- || true)
+  BBG_PREV="${BBG_STATUS_PREV:-applied}"
   echo "BBG_STATUS=${BBG_PREV:-applied} (CONFIG_BBG=y)" >> $GITHUB_ENV
 fi
 
