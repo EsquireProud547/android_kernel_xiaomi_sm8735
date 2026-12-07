@@ -40,7 +40,7 @@ name: Build Onyx Kernel
 #     SUSFS_STATUS; gate 3 fails the build if CONFIG_KSU_SUSFS is missing.
 #
 #   * AutoFDO now uses the profile that ships IN THIS TREE
-#     (android/gki/aarch64/afdo/kernel.afdo, collected on 6.6.129) instead of
+#     (android/gki/aarch64/afdo/kernel.afdo, collected on 6.6.142) instead of
 #     downloading one. The old pipeline pulled the android15-6.6 profile from
 #     android.googlesource.com, which is a much larger version gap, and is the
 #     only GKI profile still published there.
@@ -87,6 +87,9 @@ env:
   SUSFS_BRANCH: gki-android15-6.6
   DEFAULT_SPOOF_RELEASE: "6.6.118-android15-8-ge56cf6b09cca-ab15511674-4k"
   DEFAULT_SPOOF_VERSION: "#1 SMP PREEMPT Thu May 28 07:48:46 UTC 2026"
+  # Deliberately NOT a workflow_dispatch input: keep the phone menu short.
+  # Flip this to "true" in the file when modules are needed for adb testing.
+  BUNDLE_MODULES: "false"
 
 on:
   workflow_dispatch:
@@ -114,10 +117,6 @@ on:
           - "250"
           - "300"
         default: "250"
-      bundle_modules:
-        description: "Bundle .ko modules in zip"
-        type: boolean
-        default: false
       enable_spoof_uname:
         description: "Spoof official GKI uname"
         type: boolean
@@ -339,9 +338,9 @@ jobs:
             exit 1
           fi
           echo "CLANG_MAJOR=$CLANG_MAJOR"
-          # Must go to GITHUB_ENV, not just stdout: the Build summary step
-          # renders ${{ env.CLANG_MAJOR }}, and a plain echo leaves it empty
-          # there -- the job still succeeds, the table just reads "LLVM )".
+          # Also recorded in GITHUB_ENV for downstream steps and logs. The
+          # Build summary renders CLANG_VERSION, not CLANG_MAJOR; this is a
+          # diagnostic, not a display dependency.
           echo "CLANG_MAJOR=$CLANG_MAJOR" >> $GITHUB_ENV
           if [ "$CLANG_MAJOR" -lt 17 ]; then
             echo "::error::clang $CLANG_MAJOR is too old -- CONFIG_AUTOFDO_CLANG needs >= 17"
@@ -359,7 +358,10 @@ jobs:
           max-size: 3G
 
       - name: Apply BakaSU
+        env:
+          KSU_REF_INPUT: ${{ inputs.ksu_ref }}
         run: |
+          set -o pipefail
           # ReSukiSU was renamed upstream to Baka-SU/BakaSU. Both repos' setup
           # scripts were byte-identical at the time of the rename (121 lines,
           # cloning the same BakaSU repository and applying the same Makefile
@@ -373,7 +375,7 @@ jobs:
           # ksu_ref takes a branch, a tag, or a full commit SHA. setup.sh
           # documents its first argument as "<commit-or-tag>" and passes it
           # straight to `git checkout`.
-          KSU_REF="${{ inputs.ksu_ref != '' && inputs.ksu_ref || 'main' }}"
+          KSU_REF="${KSU_REF_INPUT:-main}"
           echo "Applying BakaSU (ref: $KSU_REF)..."
           if curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
                | bash -s -- "$KSU_REF"; then
@@ -416,8 +418,12 @@ jobs:
             if [ -f "$SUSFS_PATCH" ] && patch -p1 --forward < "$SUSFS_PATCH"; then
               # SUSFS ships the fully-patched sources alongside the patch; the
               # patch alone only adds glue/context.
-              cp -v susfs4ksu/kernel_patches/include/linux/* include/linux/ 2>/dev/null || true
-              cp -v susfs4ksu/kernel_patches/fs/* fs/ 2>/dev/null || true
+              cp -v susfs4ksu/kernel_patches/include/linux/* include/linux/
+              cp -v susfs4ksu/kernel_patches/fs/* fs/
+              if [ ! -f include/linux/susfs.h ] || [ ! -f fs/susfs.c ]; then
+                echo "::error::SUSFS sources missing after copy; refusing to report success"
+                exit 1
+              fi
               echo "SUSFS_STATUS=applied ($SUSFS_BRANCH @ $(git -C susfs4ksu rev-parse --short HEAD))" >> $GITHUB_ENV
             else
               echo "SUSFS_STATUS=patch-failed ($SUSFS_BRANCH)" >> $GITHUB_ENV
@@ -497,6 +503,7 @@ jobs:
 
       - name: Apply Baseband-guard
         run: |
+          set -o pipefail
           # Baseband-guard: anti-formatting partition protector.
           # Hooks block device write operations and enforces partition allowlist to protect
           # modem, bootloader, trustzone and baseband partitions from raw userspace writes.
@@ -514,11 +521,14 @@ jobs:
 
       - name: Apply NoMount
         if: inputs.enable_nomount
+        env:
+          NOMOUNT_REF_INPUT: ${{ inputs.nomount_ref }}
         run: |
+          set -o pipefail
           # NoMount: VFS path redirection & virtual file injection.
           # Dynamically fetched from upstream via its official kernel/setup.sh,
           # keeping the kernel git tree 100% clean and always up-to-date with upstream.
-          NOMOUNT_REF="${{ inputs.nomount_ref != '' && inputs.nomount_ref || 'dev' }}"
+          NOMOUNT_REF="${NOMOUNT_REF_INPUT:-dev}"
           echo "Applying NoMount (ref: $NOMOUNT_REF)..."
           if curl -LSs "https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh" \
                | bash -s -- "$NOMOUNT_REF"; then
@@ -643,12 +653,27 @@ jobs:
           # side. Kept because it becomes live the moment a DTS-capable tree is
           # used, and dropping it would silently lose the dtb/ on that day.
 
-          # Opt-in: hand the OEM modules to the zip. They are NOT flashed by
+          # Opt-in: hand the built modules to the zip. They are NOT flashed by
           # AnyKernel3 (that would need a vendor_dlkm repack) -- this is for
-          # manual adb testing only.
-          if [ "${{ inputs.bundle_modules }}" = "true" ]; then
-            mkdir -p "$TEMP_DIR/modules"
-            find out -name '*.ko' -exec cp --parents {} "$TEMP_DIR/modules/" \; 2>/dev/null || true
+          # manual adb testing only. Controlled by env.BUNDLE_MODULES in this
+          # file, not by the dispatch form. Fail loudly instead of shipping a
+          # silently empty modules directory.
+          if [ "${{ env.BUNDLE_MODULES }}" = "true" ]; then
+            MOD_DIR="$TEMP_DIR/modules/system/lib/modules"
+            mkdir -p "$MOD_DIR"
+            MOD_LIST=$(mktemp)
+            find out -type f -name '*.ko' -print0 > "$MOD_LIST" || exit 1
+            MOD_COUNT=0
+            while IFS= read -r -d '' mod; do
+              cp -v "$mod" "$MOD_DIR/" || exit 1
+              MOD_COUNT=$((MOD_COUNT + 1))
+            done < "$MOD_LIST"
+            rm -f "$MOD_LIST"
+            if [ "$MOD_COUNT" -eq 0 ]; then
+              echo "::error::BUNDLE_MODULES=true but no .ko files were found under out/"
+              exit 1
+            fi
+            echo "BUNDLED_MODULES=$MOD_COUNT" >> $GITHUB_ENV
           fi
 
           VERSION="${{ github.run_number }}"
@@ -718,4 +743,6 @@ jobs:
           | **存储调度** | I/O: mq-deadline (UFS 读防饥饿防丢帧) + F2FS 原生 LFS |
           | **路径重定向** | NoMount: ${{ env.NOMOUNT_STATUS || 'disabled' }} (VFS 内存级虚拟文件注入) |
           | **容器支持** | Droidspaces: ${{ env.DROIDSPACES_STATUS }} |
+          | **模块打包** | ${{ env.BUNDLED_MODULES || '0' }} 个 .ko（BUNDLE_MODULES） |
+          | **模块编译数** | ${{ env.MODULES_BUILT || '0' }} |
           EOF

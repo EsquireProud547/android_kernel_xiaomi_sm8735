@@ -466,7 +466,7 @@ flags            = 0
 两者都改变代码生成，且都会放大错误优化的后果：
 
 - AutoFDO 档案采自 **6.6.142 + GKI 配置**，却用到了 **6.6.144 + 小米配置**上，
-  隔了 13 个 patchlevel 和一整套完全不同的配置，函数内偏移对不上
+  相差 2 个 patchlevel，且配置从 GKI 换成小米 vendor，函数内偏移对不上
 - 官方用 `LTO_NONE`，我们用 ThinLTO
 
 因此新增两个开关做受控 bisect：
@@ -845,7 +845,7 @@ ext4 上 fallocate 出来的文件 `swapon` 直接报 `Invalid argument`。
 - **Build 编译 9m05s**：ccache 命中 96.67%，117 个 miss 是真实变更，已近最优
 - **ThinLTO 链接 4m00s**：4 vCPU 上只能靠换 runner 规格，是成本权衡
 - **跳过模块构建**（`make Image.gz` 跳过 modpost）：可再省 30-60s，但会丢掉
-  摘要里 `Modules built: 97` 这个配置健康信号
+  摘要里 `模块编译数` 这个配置健康信号
 
 ---
 

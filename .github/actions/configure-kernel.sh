@@ -43,6 +43,7 @@
 # reason that is now backed by a real boot.
 #
 set -e
+set -o pipefail
 
 export ARCH=arm64 SUBARCH=arm64
 
@@ -249,10 +250,10 @@ MERGE_OUT=$(mktemp)
 KCONFIG_CONFIG="$PWD/$MERGED_PATH" \
   ./scripts/kconfig/merge_config.sh -m -r -y $FRAGMENTS | tee "$MERGE_OUT"
 
-if grep -qE -e "Previous value: [^=]+=[ym]" "$MERGE_OUT"; then
+if grep -qE 'Previous[[:space:]]+value: [^=]+=[ym]' "$MERGE_OUT"; then
   echo "========================================================"
   echo "::error::Detected overridden config!"
-  grep -C1 -E -e "Previous value: [^=]+=[ym]" "$MERGE_OUT"
+  grep -C1 -E 'Previous[[:space:]]+value: [^=]+=[ym]' "$MERGE_OUT"
   echo "A fragment tried to redefine a value the base already sets."
   echo "Fragments are additive-only -- see the rules in $TUNING_FRAGMENT."
   exit 1
@@ -445,7 +446,8 @@ else
 fi
 
 if grep -q "^CONFIG_BBG=y" out/.config; then
-  echo "BBG_STATUS=applied (CONFIG_BBG=y)" >> $GITHUB_ENV
+  BBG_PREV=$(grep '^BBG_STATUS=' "$GITHUB_ENV" 2>/dev/null | tail -1 | cut -d= -f2- || true)
+  echo "BBG_STATUS=${BBG_PREV:-applied} (CONFIG_BBG=y)" >> $GITHUB_ENV
 fi
 
 if grep -q "^CONFIG_RCU_LAZY=y" out/.config && ! grep -q "^CONFIG_RCU_LAZY_DEFAULT_OFF=y" out/.config; then
