@@ -846,15 +846,24 @@ Build 内部：并行编译 9m05s（ccache 命中 96.67%）→ ThinLTO 链接 4m
 
 ## 17. BBRv3 与 NTSync（2026-10-12 加入）
 
-两个都来自 [WildKernels/kernel_patches](https://github.com/WildKernels/kernel_patches)，
-都是 6.6.142 上原本缺失、靠回移补上的特性。
+BBRv3 来自 [Bouteillepleine/kernel_patches](https://github.com/Bouteillepleine/kernel_patches)
+的 `common/bbrv3`，NTSync 来自 WildKernels/kernel_patches；都是本树原本缺失、靠回移补上的特性。
 
 ### BBRv3（拥塞控制，默认启用）
 
-`.github/actions/bbrv3_backport.patch` = 上游 `android15-6.6` 那份回移，
-**并设为默认**——不回移的话 stock BBRv1 仍然当值，这一整套就是死代码。
+`.github/actions/bbrv3_backport.patch` = `android15-6.6` 的 **hardened 回移**
+（0001，2026-07-21）+ **per-socket ctx 归属修复**（0003，2026-09-30），合并为一个补丁；
+并由 fragment **设为默认**——不设的话 stock BBRv1 仍然当值，这一整套就是死代码。
 
-应用情况：15 个 hunk，**0 失败**，11 个 offset、2 个 fuzz 1，逐个人工核对过。
+相对旧的 2026-06-22 版本，这次升级修了两处真实问题：
+
+- `TCP_ECN_ECT_PERMANENT` 从 3 改为 **32**：3 与 `TCP_ECN_OK(1)|TCP_ECN_QUEUE_CWR(2)` 位掩码冲突；
+- passive-open 子 socket 经 `sk_clone_lock()` 字节复制继承父 socket 的 `struct bbr3 *`，
+  子 socket release 会重复释放父的 ctx → **double-free / UAF**；0003 用
+  `struct bbr3.owner` + `bbr3_get_priv()` 统一校验归属。
+另有 NULL-safe 的 CE helper、ctx 分配失败回落 `tcp_reno_*`、最后发布 `bbr->initialized` 等硬化。
+
+应用情况：49 个 hunk / 13 个文件，0 失败；三道闸门全过。
 
 **kABI 需要证明而非假设。** 补丁给 `struct tcp_sock` 加了 3 个 bitfield，
 而该结构体在冻结列表里。安全的原因是它们被包在 `#ifndef __GENKSYMS__` 内：
@@ -878,11 +887,9 @@ UAPI 改动有两处：`rtnetlink.h` 的 `RTAX_FEATURE_MASK` 增加两个**原�
 `struct tcp_bbr_info` 并新增 `enum tcp_bbr_phase`（+25 行）。新增字段包在
 `#ifndef __GENKSYMS__` 内，genksyms 分支不变；已有位和旧 userspace 掩码仍有效。
 
-**上游笔误的处理**：`android15-6.6` 那版有个把 `->` 写进注释的笔误（其余四版
-5.10/5.15/6.1/6.12 没有）。本仓库**删除了那个 hunk**，而不是"修正成空操作"；
-补丁是针对本树重新生成的（43 个 hunk），因此 hunk 行号和 index 哈希与上游不同。
-
-验证：`net/ipv4/` 编译零错误，`tcp_bbr3.o` 337K，bbr3 全部函数符号就位。
+验证：`net/ipv4/` 下所有被改动的文件（`tcp_bbr3.c`、`tcp_plb.c`、`tcp_input.c`、
+`tcp_output.c`、`tcp_rate.c`、`tcp_minisocks.c`、`tcp_ipv4.c`、`sysctl_net_ipv4.c`）编译零错误，
+`tcp_bbr3.o` 559K，bbr3 全部函数符号就位。
 
 ### NTSync（Windows NT 同步原语模拟）
 

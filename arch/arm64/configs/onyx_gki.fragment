@@ -46,31 +46,31 @@ CONFIG_ZRAM_DEF_COMP_LZ4=y
 
 
 # --- BBRv3 congestion control (default) -------------------------------------
-# Requires .github/actions/bbrv3_backport.patch, a backport of BBRv3 from
-# carderlore's implementation to android15-6.6, taken from
-# WildKernels/kernel_patches. The patch adds the algorithm AND makes it the
-# default, which is the point: without DEFAULT_TCP_CONG the stock BBRv1 stays
-# in charge and the backport would be dead code.
+# Requires .github/actions/bbrv3_backport.patch: the hardened android15-6.6
+# BBRv3 backport from Bouteillepleine/kernel_patches common/bbrv3 (0001,
+# 2026-07-21) plus the per-socket ctx-ownership fix (0003, 2026-09-30),
+# concatenated into one patch. The patch adds the algorithm; we select it as
+# default here, otherwise stock BBRv1 stays in charge and it would be dead code.
 #
-# Two of these are NOT set by the patch's own Kconfig fragment and must be
-# requested here, which is why they appear in the "Key configs" dump:
-#   DEFAULT_BBR3        -> bool "BBR3" if TCP_CONG_BBR3=y
-#   DEFAULT_TCP_CONG    -> default "bbr3" if DEFAULT_BBR3
+# The patch Kconfig defines DEFAULT_BBR3 and maps DEFAULT_TCP_CONG to "bbr3",
+# but does not select them (default n / default cubic). We select both here,
+# which is why they appear in the "Key configs" dump.
 #
-# kABI: struct tcp_sock is in the frozen list, and this patch does add three
-# bitfields to it. That is safe because the additions sit inside
-# "#ifndef __GENKSYMS__": the genksyms branch still reads `unused:5`, byte for
-# byte what it read before, so every CRC is unchanged and stock vendor modules
-# keep loading. genksyms consumes preprocessed text only (scripts/
-# Makefile.build:130), never the compiler, which is why the guard works at all.
+# kABI: struct tcp_sock is in the frozen list; the added bitfields sit inside
+# "#ifndef __GENKSYMS__" so the genksyms branch still reads `unused:5` and every
+# CRC is unchanged. The ctx lives behind the opaque icsk_ca_priv array, so the
+# owner member added by 0003 to struct bbr3 has no CRC impact either.
 #
-# The one UAPI change is in include/uapi/linux/rtnetlink.h: RTAX_FEATURE_MASK
-# gains two previously-unused bits (TCP_USEC_TS = 1<<4, ECN_LOW = 1<<5).
-# Existing bit values are untouched, so old userspace masks stay valid.
+# UAPI: rtnetlink.h's RTAX_FEATURE_MASK gains two previously-unused bits
+# (TCP_USEC_TS = 1<<4, ECN_LOW = 1<<5) and inet_diag.h extends tcp_bbr_info;
+# existing values and genksyms branches are untouched.
 #
-# Verified on this tree: patch applies with 0 failures, 11 hunks at offset and
-# 2 at fuzz 1, all 15 hunks checked by hand, net/ipv4/ compiles clean with the
-# new tcp_bbr3.o at 337K. See README section 17.
+# Hardening over the old 2026-06-22 patch: TCP_ECN_ECT_PERMANENT 3 -> 32,
+# NULL-safe CE helpers, fail-closed Reno dispatch on ctx-alloc failure, and
+# per-socket ctx ownership (no passive-open double-free/UAF).
+#
+# Verified on this tree: 49 hunks across 13 files apply cleanly, gates 1-3
+# pass, and tcp_bbr3.o compiles at 559K. See README section 17.
 CONFIG_TCP_CONG_BBR3=y
 CONFIG_DEFAULT_BBR3=y
 CONFIG_DEFAULT_TCP_CONG="bbr3"

@@ -413,11 +413,12 @@ jobs:
           # preprocessed text and never invokes the compiler, which is what
           # makes that guard sufficient.
           #
-          # The copy shipped here was regenerated for this tree (43 hunks).
-          # Upstream's android15-6.6 revision has a typo that lands a stray
-          # "->" in a comment in net/ipv4/tcp_input.c; that hunk was dropped
-          # rather than "corrected into a no-op", so hunk line numbers and blob
-          # hashes differ from upstream. The two UAPI edits are rtnetlink.h's
+          # The copy shipped here is the hardened android15-6.6 backport
+          # (Bouteillepleine/kernel_patches common/bbrv3 0001, 2026-07-21)
+          # plus the per-socket ctx-ownership fix (0003, 2026-09-30),
+          # concatenated into one patch. It fixes TCP_ECN_ECT_PERMANENT=3
+          # (bitmask collision) -> 32 and a passive-open double-free/UAF of a
+          # shared bbr3 ctx. The two UAPI edits are rtnetlink.h's
           # RTAX_FEATURE_MASK and inet_diag.h's tcp_bbr_info; both keep their
           # __GENKSYMS__ branches unchanged.
           echo "Applying BBRv3 backport..."
