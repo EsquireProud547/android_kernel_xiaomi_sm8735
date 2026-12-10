@@ -12,8 +12,9 @@
 #
 # Having it here also means it can be run directly:
 #
-#   ENABLE_SUSFS=true ENABLE_VENDOR_MODULES=true \
+#   ENABLE_SUSFS=true ENABLE_NOMOUNT=true ENABLE_VENDOR_MODULES=true \
 #   ENABLE_AUTOFDO=false ENABLE_THINLTO=false ENABLE_BTF=true \
+#   TIMER_HZ=250 ADIOS_DEFAULT=false CLANG_VERSION=clang-r639965 \
 #   GITHUB_ENV=/tmp/gh_env ./.github/actions/configure-kernel.sh
 #
 # which is how it is tested.
@@ -21,7 +22,8 @@
 # Inputs (all supplied as environment variables by the workflow step):
 #   ENABLE_SUSFS, ENABLE_NOMOUNT, ENABLE_VENDOR_MODULES, ENABLE_AUTOFDO, ENABLE_THINLTO,
 #   ENABLE_BTF            booleans, as "true"/"false"
-#   TIMER_HZ              integer string ("100", "250", "300", "1000", default: "250")
+#   TIMER_HZ              integer string (script accepts "100"/"250"/"300"/"1000";
+#                         workflow_dispatch only offers "250"/"300", default: "250")
 #   ADIOS_DEFAULT        boolean "true"/"false": elect ADIOS4 as default IO scheduler
 # From the workflow-level env: CLANG_VERSION, VENDOR_FRAGMENT,
 # KERNEL_CODENAME, SUSFS_BRANCH. From an earlier step: BTF_UNAVAILABLE.
@@ -56,6 +58,8 @@ export ARCH=arm64 SUBARCH=arm64
 #     + onyx_gki.fragment            Capybara tuning
 #     + vendor/onyx_perf.config      device bits (=y only, see below)
 #     + onyx_susfs.fragment          only when enable_susfs
+#     + generated fragments          nomount / adios / hz / vendor_builtin /
+#                                  autofdo / lto (see below)
 #   --merge_config.sh -m -r -y-->  merged defconfig
 #   --make-->                       .config
 #
@@ -472,6 +476,9 @@ fi
 if grep -q "^CONFIG_BBG=y" out/.config; then
   BBG_PREV="${BBG_STATUS_PREV:-applied}"
   echo "BBG_STATUS=${BBG_PREV:-applied} (CONFIG_BBG=y)" >> $GITHUB_ENV
+else
+  echo "::error::CONFIG_BBG missing -- Baseband-guard unavailable"
+  exit 1
 fi
 
 if grep -q "^CONFIG_RCU_LAZY=y" out/.config && ! grep -q "^CONFIG_RCU_LAZY_DEFAULT_OFF=y" out/.config; then

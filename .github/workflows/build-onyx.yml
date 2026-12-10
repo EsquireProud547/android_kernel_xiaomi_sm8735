@@ -255,6 +255,7 @@ jobs:
       - name: Download Clang toolchain
         if: steps.cache-clang.outputs.cache-hit != 'true'
         run: |
+          set -o pipefail
           mkdir -p clang-${{ env.CLANG_VERSION }}
           curl -fLSs \
             "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${{ env.CLANG_BRANCH }}/${{ env.CLANG_VERSION }}.tar.gz" \
@@ -328,7 +329,7 @@ jobs:
           # straight to `git checkout`.
           KSU_REF="${KSU_REF_INPUT:-main}"
           echo "Applying BakaSU (ref: $KSU_REF)..."
-          if curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
+          if curl -fLSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
                | bash -s -- "$KSU_REF"; then
             # setup.sh prints nothing useful for a detached-HEAD checkout, so
             # record what actually landed.
@@ -460,6 +461,11 @@ jobs:
           # block/adios.c + Kconfig/Makefile entries; the extra elevator.c
           # hunk makes CONFIG_MQ_IOSCHED_DEFAULT_ADIOS actually elect it.
           # No frozen kABI struct is touched, so vendor modules are unaffected.
+          # Regenerated against this tree (seventeen @ 6.6.144) after run
+          # 131176006941 showed the elevator.c hunk applying at 572 with
+          # fuzz 2: the patch is now a fresh diff of the resulting files
+          # and applies with zero fuzz/offset (verified with --fuzz=0);
+          # resulting files are byte-identical to the previous revision.
           echo "Applying ADIOS4..."
           patch -p1 --forward < .github/actions/adios4.patch
           echo "ADIOS4_STATUS=applied" >> $GITHUB_ENV
@@ -471,7 +477,7 @@ jobs:
           # Hooks block device write operations and enforces partition allowlist to protect
           # modem, bootloader, trustzone and baseband partitions from raw userspace writes.
           echo "Applying Baseband-guard..."
-          if curl -LSs "https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/main/setup.sh" \
+          if curl -fLSs "https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/main/setup.sh" \
                | bash; then
             BBG_SHA=$(git -C Baseband-guard rev-parse --short HEAD 2>/dev/null || echo unknown)
             echo "  Baseband-guard resolved to: $BBG_SHA"
@@ -493,7 +499,7 @@ jobs:
           # keeping the kernel git tree 100% clean and always up-to-date with upstream.
           NOMOUNT_REF="${NOMOUNT_REF_INPUT:-dev}"
           echo "Applying NoMount (ref: $NOMOUNT_REF)..."
-          if curl -LSs "https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh" \
+          if curl -fLSs "https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh" \
                | bash -s -- "$NOMOUNT_REF"; then
             NM_SHA=$(git -C NoMount rev-parse --short HEAD 2>/dev/null || echo unknown)
             echo "  NoMount resolved to: $NM_SHA"
@@ -698,7 +704,7 @@ jobs:
           | 核心项目 | 状态 / 详情 |
           |:---|:---|
           | **产物 (Artifact)** | `${{ env.ZIP_NAME }}` (Linux ${{ env.KERNEL_RELEASE }}) |
-          | **编译配置** | Clang ${{ env.CLANG_VERSION }} + ThinLTO + AutoFDO (3/3 闸门全过) |
+          | **编译配置** | Clang ${{ env.CLANG_VERSION }} + LTO: ${{ env.LTO_STATUS || 'unknown' }} + AutoFDO: ${{ env.AUTOFDO_STATUS || 'unknown' }} (3/3 闸门全过) |
           | **时钟频率** | ${{ env.HZ_STATUS || '250Hz' }} |
           | **Root 管理** | BakaSU: ${{ env.KSU_STATUS }} |
           | **隐蔽防护** | SUSFS: ${{ env.SUSFS_STATUS || 'disabled' }} |

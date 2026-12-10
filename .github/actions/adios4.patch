@@ -13,9 +13,16 @@ patch is stale and does not apply). The hunk below wires it into
 elevator_get_default() with this tree's elevator_find_get(q, name)
 signature, so opting in actually elects "adios" at boot.
 
+Regenerated against this tree (seventeen @ 6.6.144; block/ is identical
+to upstream/seventeen) on 2026-12-10: the elevator.c hunk in the previous
+revision applied at line 572 with fuzz 2. This revision is a fresh diff
+of the resulting files against this tree and applies with zero fuzz and
+zero offset. No code changes versus the previous revision -- applying
+either revision yields byte-identical block/adios.c, block/elevator.c,
+block/Kconfig.iosched and block/Makefile.
 ---
-
 diff --git a/block/Kconfig.iosched b/block/Kconfig.iosched
+index 27f11320b8d1..6427ab3e62b9 100644
 --- a/block/Kconfig.iosched
 +++ b/block/Kconfig.iosched
 @@ -16,6 +16,25 @@ config MQ_IOSCHED_KYBER
@@ -44,8 +51,8 @@ diff --git a/block/Kconfig.iosched b/block/Kconfig.iosched
  config IOSCHED_BFQ
  	tristate "BFQ I/O scheduler"
  	select BLK_ICQ
-
 diff --git a/block/Makefile b/block/Makefile
+index 46ada9dc8bbf..2fd10afbaaeb 100644
 --- a/block/Makefile
 +++ b/block/Makefile
 @@ -23,6 +23,7 @@ obj-$(CONFIG_BLK_CGROUP_IOLATENCY)	+= blk-iolatency.o
@@ -55,9 +62,10 @@ diff --git a/block/Makefile b/block/Makefile
 +obj-$(CONFIG_MQ_IOSCHED_ADIOS)	+= adios.o
  bfq-y				:= bfq-iosched.o bfq-wf2q.o bfq-cgroup.o
  obj-$(CONFIG_IOSCHED_BFQ)	+= bfq.o
-
+ 
 diff --git a/block/adios.c b/block/adios.c
 new file mode 100644
+index 000000000000..7d3e416b5c95
 --- /dev/null
 +++ b/block/adios.c
 @@ -0,0 +1,1686 @@
@@ -1748,9 +1756,10 @@ new file mode 100644
 +MODULE_LICENSE("GPL");
 +MODULE_DESCRIPTION("Adaptive Deadline I/O Scheduler");
 diff --git a/block/elevator.c b/block/elevator.c
+index ba072d8f660e..67e3f1ce6884 100644
 --- a/block/elevator.c
 +++ b/block/elevator.c
-@@ -572,9 +572,13 @@ static struct elevator_type *elevator_get_default(struct request_queue *q)
+@@ -572,11 +572,15 @@ static struct elevator_type *elevator_get_default(struct request_queue *q)
  	if (q->tag_set->flags & BLK_MQ_F_NO_SCHED_BY_DEFAULT)
  		return NULL;
  
@@ -1764,3 +1773,5 @@ diff --git a/block/elevator.c b/block/elevator.c
  	return elevator_find_get(q, "mq-deadline");
 +#endif
  }
+ 
+ /*
