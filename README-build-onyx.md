@@ -292,7 +292,7 @@ grep -E '^CONFIG_[A-Za-z0-9_]+=y$' "$VENDOR_FRAGMENT" > vendor_builtin.fragment
 5. **RCU 与内存回收平滑保障**：维持官方 GKI 默认平滑回收基线，避免延迟冲刷与全核 NOCB 抢占 120Hz 前台时间片（见 §21）；
 6. **ThinLTO + AutoFDO 极致生成**：工作流固化开启，充分利用树内权威采样档案（见 §22）；
 7. **ZSTD v1.6.0 全局升级与 ZRAM 算法控制权解耦**：默认 `lz4` 提供 4GB/s 页面缺页极速解压；ZSTD 升级至官方 v1.6.0（含 `CVE-2026-124851` 修复与 AArch64 解压优化），保持纯净官方实现（见 §23）；
-8. **I/O 调度器 mq-deadline 防饥饿**：为 UFS 4.0 读请求提供 500ms 超时保证与 ioprio 优先级区分，避免后台重写入冲垮前台（见 §24）；
+8. **I/O 调度器 mq-deadline 防饥饿**：为 UFS 4.0 读请求提供 500ms 超时保证与 ioprio 优先级区分，避免后台重写入冲垮前台（见 §24）；另有可选 ADIOS4，默认不启用；
 9. **专有驱动缺陷根治**：修复温控面板 `PTR_ERR` 伪报错 + 消除二供马达启动期 83 次无效延迟重试（见 §25）；
 10. **NoMount 内存级路径重定向**：CI 在线动态注入架构，零源码树污染，自动跟进上游（见 §26）；
 11. **Clang-r639965 编译器升级**：跟进 Google 官方 `main-kernel` 分支最新稳定工具链（LLVM 24.0.1，见 §27）。
@@ -955,7 +955,8 @@ BBRv3 与 NTSync 均已在真机完整刷入并通过实机验证，系统运行
 > **注**：
 > 1. **ZRAM 默认算法**：硬编码启用 `CONFIG_ZRAM_DEF_COMP_LZ4=y`，保证缺页异常路径 4000MB/s 极速解压，避免卡顿；
 > 2. **ZSTD v1.6.0**：升级官方 upstream v1.6.0（含 `CVE-2026-124851` 修复），继续剔除有工作区越界风险的负级别补丁，确保官方纯净稳定实现；
-> 3. **I/O 调度器**：保持 `mq-deadline`，为 UFS 4.0 关键读请求提供 500ms 超时和优先级调度防饥饿防丢帧；
+> 3. **I/O 调度器**：默认保持 `mq-deadline`，为 UFS 4.0 关键读请求提供 500ms 超时和优先级调度防饥饿防丢帧；
+>    另新增可选 ADIOS4（CI 输入 `adios_default`，默认关；`-default=true` 时才会把默认调度器改成 `adios`）；
 > 4. **NoMount 内存级路径重定向**：支持可选开关，采用 CI 动态注入机制，零源码污染，自动跟进上游；
 > 5. **编译器升级**：基于 Google 官方 `main-kernel` 分支的最新 `clang-r639965`（LLVM 24.0.1）；
 > 6. **时钟中断频率 (HZ)**：默认采用 250Hz（兼顾日常续航能效与高响应，与官方一致），CI 支持选择 250 / 300，彻底剔除 100Hz（掉帧）与 1000Hz（耗电）等负优化选项。
@@ -1193,7 +1194,8 @@ CONFIG_MODULE_SIG_PROTECT=y
 
 ### 2. 处置方案
 
-已彻底回滚 [`block/elevator.c`](block/elevator.c) 至上游官方实现，恢复具备共享标签特征的 UFS 4.0 设备默认采用 `mq-deadline`，以守住 Android 移动设备前台 UI 防饥饿与低时延底线。
+已彻底回滚 `block/elevator.c` 里把默认调度器改成 `none` 的改动，恢复具备共享标签特征的 UFS 4.0 设备默认采用 `mq-deadline`，以守住 Android 移动设备前台 UI 防饥饿与低时延底线。
+当前 CI 以 `adios4.patch` 加入 ADIOS4 作为**可选**调度器：`CONFIG_MQ_IOSCHED_ADIOS=y` 始终编译，但默认路径仍是上游 `mq-deadline`；只有 `adios_default=true` 时，`block/elevator.c` 的 `#ifdef CONFIG_MQ_IOSCHED_DEFAULT_ADIOS` 分支才会把默认调度器改为 `adios`。该补丁不改冻结 kABI 结构体。
 
 ---
 

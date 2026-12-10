@@ -64,7 +64,7 @@ name: Build Onyx Kernel
 #   * NTSync (Windows NT sync primitive emulation)
 #   * Baseband-guard (firmware partition write protection)
 #   * ZSTD v1.6.0 upgrade (CVE-2026-124851 fix + AArch64 decode) + ZRAM LZ4 default
-#   * I/O scheduler mq-deadline (500ms read timeout anti-starvation for UFS 4.0)
+#   * I/O scheduler: mq-deadline default (500ms read timeout anti-starvation for UFS 4.0); ADIOS4 opt-in via adios_default
 #   * NoMount (dynamic in-RAM VFS redirection via CI setup.sh)
 #   * Clang-r639965 toolchain (LLVM 24.0.1) from upstream main-kernel branch
 #
@@ -121,6 +121,10 @@ on:
         description: "Spoof official GKI uname"
         type: boolean
         default: true
+      adios_default:
+        description: "Use ADIOS4 as default I/O scheduler"
+        type: boolean
+        default: false
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
@@ -448,6 +452,17 @@ jobs:
           patch -p1 --forward < .github/actions/ntsync_compat_android15-6.6.patch
           echo "NTSYNC_STATUS=applied" >> $GITHUB_ENV
 
+      - name: Apply ADIOS4
+        run: |
+          # ADIOS4 I/O scheduler, ported from gki-2.0-generic-kernel's
+          # bore/adios4-ack-6.6.patch (firelzrd/adios v4.0.0-rc1). Adds
+          # block/adios.c + Kconfig/Makefile entries; the extra elevator.c
+          # hunk makes CONFIG_MQ_IOSCHED_DEFAULT_ADIOS actually elect it.
+          # No frozen kABI struct is touched, so vendor modules are unaffected.
+          echo "Applying ADIOS4..."
+          patch -p1 --forward < .github/actions/adios4.patch
+          echo "ADIOS4_STATUS=applied" >> $GITHUB_ENV
+
       - name: Apply Baseband-guard
         run: |
           set -o pipefail
@@ -504,6 +519,7 @@ jobs:
           ENABLE_THINLTO: "true"
           ENABLE_BTF: "true"
           TIMER_HZ: ${{ inputs.timer_hz }}
+          ADIOS_DEFAULT: ${{ inputs.adios_default }}
           # GITHUB_ENV is a NEW file for each step; previous step statuses
           # arrive here as environment variables, not by reading the file.
           SUSFS_STATUS_PREV: ${{ env.SUSFS_STATUS }}
@@ -691,7 +707,7 @@ jobs:
           | **压缩引擎** | ZRAM LZ4 (极速同步解压) + ZSTD v1.6.0 (标准引擎) |
           | **拥塞控制** | BBRv3 (默认拥塞控制算法) |
           | **游戏模拟** | NTSync: ${{ env.NTSYNC_STATUS || 'disabled' }} (`/dev/ntsync`) |
-          | **存储调度** | I/O: mq-deadline (UFS 读防饥饿防丢帧) + F2FS 原生 LFS |
+          | **存储调度** | I/O: ${{ inputs.adios_default == true && 'ADIOS4 (默认)' || 'mq-deadline (默认)' }} + F2FS 原生 LFS |
           | **路径重定向** | NoMount: ${{ env.NOMOUNT_STATUS || 'disabled' }} (VFS 内存级虚拟文件注入) |
           | **容器支持** | Droidspaces: ${{ env.DROIDSPACES_STATUS }} |
           | **模块打包** | ${{ env.BUNDLED_MODULES || '0' }} 个 .ko（BUNDLE_MODULES） |

@@ -22,6 +22,7 @@
 #   ENABLE_SUSFS, ENABLE_NOMOUNT, ENABLE_VENDOR_MODULES, ENABLE_AUTOFDO, ENABLE_THINLTO,
 #   ENABLE_BTF            booleans, as "true"/"false"
 #   TIMER_HZ              integer string ("100", "250", "300", "1000", default: "250")
+#   ADIOS_DEFAULT        boolean "true"/"false": elect ADIOS4 as default IO scheduler
 # From the workflow-level env: CLANG_VERSION, VENDOR_FRAGMENT,
 # KERNEL_CODENAME, SUSFS_BRANCH. From an earlier step: BTF_UNAVAILABLE.
 #
@@ -85,6 +86,19 @@ if [ "$ENABLE_NOMOUNT" = "true" ]; then
   echo "CONFIG_NOMOUNT=y" > "$NOMOUNT_FRAGMENT"
   FRAGMENTS="$FRAGMENTS $NOMOUNT_FRAGMENT"
   echo "           $NOMOUNT_FRAGMENT (enable_nomount)"
+fi
+
+# ADIOS4 is applied as a CI patch; its Kconfig symbols do not exist in the
+# upstream tree. Only emit the fragment when the patch is actually present.
+ADIOS_FRAGMENT=""
+if [ -f block/adios.c ]; then
+  ADIOS_FRAGMENT=onyx_adios.fragment
+  echo "CONFIG_MQ_IOSCHED_ADIOS=y" > "$ADIOS_FRAGMENT"
+  if [ "$ADIOS_DEFAULT" = "true" ]; then
+    echo "CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y" >> "$ADIOS_FRAGMENT"
+  fi
+  FRAGMENTS="$FRAGMENTS $ADIOS_FRAGMENT"
+  echo "           $ADIOS_FRAGMENT (ADIOS4, default=$ADIOS_DEFAULT)"
 fi
 
 # ---- Timer frequency (HZ) ----------------------------------------
@@ -404,7 +418,7 @@ if [ "$ENABLE_AUTOFDO" != "true" ]; then
 fi
 echo "  [codegen] $(grep -E '^(CONFIG_LTO_NONE|CONFIG_LTO_CLANG_THIN|CONFIG_AUTOFDO_CLANG)=' out/.config | tr '\n' ' ')"
 
-rm -f "$MERGE_OUT" "$VENDOR_BUILTIN" "$AUTOFDO_FRAGMENT" "$LTO_FRAGMENT" "$NOMOUNT_FRAGMENT" "$HZ_FRAGMENT"
+rm -f "$MERGE_OUT" "$VENDOR_BUILTIN" "$AUTOFDO_FRAGMENT" "$LTO_FRAGMENT" "$NOMOUNT_FRAGMENT" "$HZ_FRAGMENT" "$ADIOS_FRAGMENT"
 
 # ---- feature status ----------------------------------------------
 HZ_VAL=$(grep "^CONFIG_HZ=" out/.config 2>/dev/null | cut -d= -f2 || true)
@@ -435,6 +449,16 @@ else
   echo "NOMOUNT_STATUS=disabled by input" >> $GITHUB_ENV
 fi
 
+if [ -f block/adios.c ]; then
+  if [ "$ADIOS_DEFAULT" = "true" ]; then
+    grep -q "^CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y" out/.config \
+      || { echo "::error::ADIOS_DEFAULT=true but CONFIG_MQ_IOSCHED_DEFAULT_ADIOS is not set"; exit 1; }
+    echo "ADIOS4_STATUS=applied (default scheduler)" >> $GITHUB_ENV
+  else
+    echo "ADIOS4_STATUS=applied (selectable at runtime)" >> $GITHUB_ENV
+  fi
+fi
+
 if [ "$BTF_OFF" = "0" ]; then
   # olddefconfig drops DEBUG_INFO_BTF silently if DEBUG_INFO_REDUCED
   # (or PAHOLE_VERSION < 121) creeps back in, so assert it explicitly.
@@ -461,6 +485,7 @@ echo "=== Key configs ==="
 for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_NOMOUNT CONFIG_HZ CONFIG_LTO_CLANG_THIN \
   CONFIG_CFI_CLANG CONFIG_ZRAM_DEF_COMP CONFIG_OVERLAY_FS CONFIG_SECCOMP \
   CONFIG_TCP_CONG_BBR3 CONFIG_DEFAULT_BBR3 CONFIG_DEFAULT_TCP_CONG CONFIG_NTSYNC \
+  CONFIG_MQ_IOSCHED_ADIOS CONFIG_MQ_IOSCHED_DEFAULT_ADIOS \
   CONFIG_BBG CONFIG_LSM \
   CONFIG_RCU_LAZY CONFIG_RCU_LAZY_DEFAULT_OFF CONFIG_RCU_NOCB_CPU_DEFAULT_ALL \
   CONFIG_NAMESPACES CONFIG_WIREGUARD CONFIG_AUTOFDO_CLANG CONFIG_MODVERSIONS \
