@@ -402,9 +402,9 @@ jobs:
 
       - name: Apply BBRv3 backport
         run: |
-          # BBRv3 congestion control, backported from carderlore's tree to
-          # android15-6.6. From WildKernels/kernel_patches, with one change,
-          # described below.
+          # BBRv3 congestion control, hardened android15-6.6 backport from
+          # Bouteillepleine/kernel_patches common/bbrv3 (0001 + 0003),
+          # replacing the older 2026-06-22 WildKernels version.
           #
           # This patch does grow struct tcp_sock, which IS in the frozen kABI
           # list. It is safe anyway: the three added bitfields sit inside
