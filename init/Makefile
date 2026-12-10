@@ -32,6 +32,7 @@ build-version = $(or $(KBUILD_BUILD_VERSION), $(build-version-auto))
 build-timestamp = $(or $(KBUILD_BUILD_TIMESTAMP), $(build-timestamp-auto))
 
 # Maximum length of UTS_VERSION is 64 chars
+# KBUILD_BUILD_UTS_VERSION (env/cmdline) overrides the generated string.
 filechk_uts_version = \
 	utsver=$$(echo $(if $(KBUILD_BUILD_UTS_VERSION),"$(KBUILD_BUILD_UTS_VERSION)",'$(pound)'"$(build-version)" $(smp-flag-y) $(preempt-flag-y) "$(build-timestamp)") | cut -b -64); \
 	echo '$(pound)'define UTS_VERSION \""$${utsver}"\"

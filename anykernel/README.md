@@ -1,6 +1,9 @@
 ----------------------------------------------------------------------------------
 AnyKernel3 - Flashable Zip Template for Kernel Releases with Ramdisk Modifications
 ----------------------------------------------------------------------------------
+
+> **本地说明（本仓库）**：本文是上游 osm0sis/AnyKernel3 的通用模板文档，例子中的设备名、`kernel.string`、`do.*` 等值都是上游示例，**不是本仓库 `anykernel.sh` 的实际值**。本仓库的差异（脚本同步至上游 `41f04bd`，但 `tools/` 下 7 个二进制保持 aarch64、不得从上游 master 覆盖；`anykernel.sh` 设备私有、含 slot-aware `init_boot` 分流）见同目录 `AK3-NOTES.md`，改 `tools/` 前必读该文件。文中「ARM builds」等上游表述在本仓库对应的是 aarch64 构建。
+
 ### by osm0sis @ xda-developers ###
 
 "AnyKernel is a template for an update.zip that can apply any kernel to any ROM, regardless of ramdisk." - Koush

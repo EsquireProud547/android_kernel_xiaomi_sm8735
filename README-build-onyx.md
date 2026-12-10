@@ -43,7 +43,7 @@ susfs4ksu **没有 android17-6.6 分支**，它唯一的 6.6 分支是 `gki-andr
 **刻意不钉 commit**，始终跟踪分支头，这样上游修复不需要改本仓库就能生效。
 代价是上游某次改动可能让补丁套不上 6.6.144——所以做了两件事保证"响而不静"：
 
-- 实际用到的 commit 记进 `SUSFS_STATUS`（`applied (a0f9c59e)` 这种形式）；
+- 实际用到的 commit 记进 `SUSFS_STATUS`（现行形式为 `applied (gki-android15-6.6 @ <short-sha>)`，见 `build-onyx.yml` 的 SUSFS 步骤）；
 - 套用失败时闸门 3 会因为 `CONFIG_KSU_SUSFS` 掉失而**硬失败**。
 
 静默失效比构建失败更糟。
@@ -108,7 +108,7 @@ done
 提交前再确认一次：
 
 ```bash
-git ls-files --cached .github/actions/    # 三个文件都必须在
+git ls-files --cached .github/actions/    # 全部文件都必须在（后来新增的 patch/脚本不应被 .gitignore 吞掉）
 ```
 
 ### 1.6 新树独有：`GKI_DYNAMIC_TASK_STRUCT_SIZE`
@@ -163,9 +163,13 @@ config 合成（闸门 1/2/3 全过），不是照着文档抄。
 ```
   gki_defconfig                     stock GKI 6.6.144 基线（794 行）
     + onyx_gki.fragment             Capybara 调优
-    + vendor/onyx_perf.config 的 =y 行（构建时生成）
-    + onyx_susfs.fragment           仅当 enable_susfs
-    + onyx_autofdo.fragment         仅当树内 AutoFDO 档案可用
+    + onyx_susfs.fragment           仅当 enable_susfs=true
+    + onyx_nomount.fragment         构建时生成，仅当 enable_nomount=true（configure-kernel.sh）
+    + onyx_adios.fragment           构建时生成，仅当 CI 已应用 adios4.patch（block/adios.c 存在）
+    + onyx_hz.fragment              构建时生成，按 timer_hz（CI 只暴露 250/300，configure 脚本接受 100/250/300/1000）
+    + vendor/onyx_perf.config 的 =y 行（构建时生成 vendor_builtin.fragment）
+    + onyx_autofdo.fragment         仅当 ENABLE_AUTOFDO=true 且树内 AutoFDO 档案可用（CI 固化 true）
+    + onyx_lto.fragment             仅当 ENABLE_THINLTO=true（CI 固化 true）
   ── merge_config.sh -m -r -y ──▶  onyx_gki_defconfig
   ── make onyx_gki_defconfig ────▶  out/.config
 ```
@@ -279,7 +283,7 @@ grep -E '^CONFIG_[A-Za-z0-9_]+=y$' "$VENDOR_FRAGMENT" > vendor_builtin.fragment
 | 项 | 状态 | 说明 |
 |---|---|---|
 | **`Module.symvers` / kABI 兼容性** | **已彻底验证通过** | 实机执行 `dmesg \| grep -E "disagrees about version\|Unknown symbol\|version magic"` 结果为空，原厂 `vendor_dlkm` 驱动加载率 100%。 |
-| 内核版本串 | 观感微瑕 | `CONFIG_LOCALVERSION_AUTO=y` + 构建流水线修改源码导致版本串带 `-dirty`。仅为视觉标记，不影响任何功能。 |
+| 内核版本串 | 观感微瑕（视开关而定） | 默认 `enable_spoof_uname=true` 时，Build 步骤用 `KERNELRELEASE` 覆盖为 `DEFAULT_SPOOF_RELEASE`（`6.6.118-android15-8-ge56cf6b09cca-ab15511674-4k`），不带 `-dirty`；关闭 spoof 时才回到 `CONFIG_LOCALVERSION_AUTO=y` + 流水线修改源码导致带 `-dirty` 的形态。仅为版本串标记，不影响功能。 |
 | vendor `=m` 过滤 | 正常运作 | 仅吸纳 `=y` 条目，与 Kleaf 官方规范对齐。 |
 
 ## 7. 特性移植状态（全景概览）
@@ -295,7 +299,8 @@ grep -E '^CONFIG_[A-Za-z0-9_]+=y$' "$VENDOR_FRAGMENT" > vendor_builtin.fragment
 8. **I/O 调度器 mq-deadline 防饥饿**：为 UFS 4.0 读请求提供 500ms 超时保证与 ioprio 优先级区分，避免后台重写入冲垮前台（见 §24）；另有可选 ADIOS4，默认不启用；
 9. **专有驱动缺陷根治**：修复温控面板 `PTR_ERR` 伪报错 + 消除二供马达启动期 83 次无效延迟重试（见 §25）；
 10. **NoMount 内存级路径重定向**：CI 在线动态注入架构，零源码树污染，自动跟进上游（见 §26）；
-11. **Clang-r639965 编译器升级**：跟进 Google 官方 `main-kernel` 分支最新稳定工具链（LLVM 24.0.1，见 §27）。
+11. **Clang-r639965 编译器升级**：跟进 Google 官方 `main-kernel` 分支最新稳定工具链（LLVM 24.0.1，见 §27）；
+12. **uname 信息伪装**：`enable_spoof_uname` 默认 `true`，默认 `KERNELRELEASE` 伪装为 `6.6.118-android15-8-ge56cf6b09cca-ab15511674-4k`（并覆盖 UTS version / build user / host），见 `build-onyx.yml` 的 env 与 Build 步骤。
 
 ---
 
@@ -370,7 +375,7 @@ PFRA 换页时会被查询——它改变的是运行时决策，不是诊断输
 |---|---|---|---|---|
 | `CONFIG_KSU` | y | | `CONFIG_SYSVIPC` | y |
 | `CONFIG_KSU_SUSFS` | y | | `CONFIG_POSIX_MQUEUE` | y |
-| `CONFIG_HZ` | 250（可选 100/250/300/1000） | | `CONFIG_IPC_NS` | y |
+| `CONFIG_HZ` | 250（脚本可选 100/250/300/1000；CI 只暴露 250/300，见 §2） | | `CONFIG_IPC_NS` | y |
 | `CONFIG_LTO_CLANG_THIN` | y | | `CONFIG_PID_NS` | y |
 | `CONFIG_CFI_CLANG` | y | | `CONFIG_DEVTMPFS` | y |
 | `CONFIG_ZRAM_DEF_COMP` | `"lz4"` | | `CONFIG_ANDROID_KABI_RESERVE` | y |
@@ -403,8 +408,10 @@ Android (15071444, +pgo, +bolt, +lto, +mlgo, based on r596125) clang version 22.
 8757 行
 ```
 
-**同一棵源码树、同一个编译器**——这是能拿到的最干净的对照基准。
+**同一棵源码树、同一个编译器**（写本节时的对照口径）——这是能拿到的最干净的对照基准。
 已存为 [`arch/arm64/configs/stock_onyx.config`](arch/arm64/configs/stock_onyx.config)。
+
+> 状态标注：`stock_onyx.config` 是 **6.6.142** 提取的参考基线，**不参与 CI 构建**（`build-onyx.yml` 与 `configure-kernel.sh` 均无引用）。当前树为 6.6.144、CI 工具链为 `clang-r639965`（LLVM 24.0.1），因此它与现行树/工具链并非同一版本，仅用于本文的历史对比；下文 §23 / §27 提到用它做本地编译验证的，也是本地验证手段，不是 CI 输入。
 
 boot 镜像的结构（手工解析 `ANDROID!` v4 头）：
 
@@ -477,6 +484,8 @@ flags            = 0
 | `enable_autofdo: false` | 不生成 AutoFDO fragment | AutoFDO 部分完全一致 |
 | 两个都 false | 完整复刻官方的代码生成设置 | **两项均一致** |
 
+> 状态标注：上表两个开关是当时的 bisect 手段，现已从 `workflow_dispatch` inputs 中移除并固化（CI 侧 `ENABLE_AUTOFDO="true"`、`ENABLE_THINLTO="true"`、`ENABLE_BTF="true"`，见 §22）；`configure-kernel.sh` 仍接受同名的 `ENABLE_*` 环境变量供本地运行。下文第四至六次运行中的同名开关均为历史记录。
+
 `CONFIG_LTO_CLANG_THIN` 因此从静态的 `onyx_gki.fragment` 移到了**运行时生成的
 `onyx_lto.fragment`**，和 AutoFDO 一样——否则关掉它就得整份 fragment 都不合并，
 会连带丢掉 HZ、SYSVIPC 等所有调优。
@@ -534,8 +543,8 @@ reduce_debug     = false      ← 唯一变量
 | `MODVERSIONS` CRC 不匹配 | 所有 kABI 符号与官方一致。**genksyms 只消费预处理文本，从不调用编译器**（`scripts/Makefile.build:130`），所以 ThinLTO / AutoFDO 在原理上就不可能改变 CRC；实测 `SYSVIPC=y/n` 在裁剪开着时 CRC 不同、打上 Droidspaces 补丁后完全相同 |
 | 缺少 DTB | stock 镜像同样 `dtb_size=0` |
 | vermagic 的 `-dirty` 后缀 | `kernel/module/version.c:79-88` 的 `same_magic()` 在模块带 CRC 时直接跳过内核版本部分，只比 flag 差异 |
-| ThinLTO / AutoFDO | 第五次运行两者都开着，正常开机 |
-| **调试裁剪** | **第五次运行只关它，正常开机** |
+| ThinLTO / AutoFDO | 第六次运行两者都开着，正常开机 |
+| **调试裁剪** | **第六次运行只关它（LTO + AutoFDO 保留），正常开机；第五次三者同关只能缩小范围** |
 
 ### 为什么裁剪能让设备挂死在 logo
 
@@ -966,7 +975,8 @@ BBRv3 与 NTSync 均已在真机完整刷入并通过实机验证，系统运行
 >    另新增可选 ADIOS4（CI 输入 `adios_default`，默认关；`-default=true` 时才会把默认调度器改成 `adios`）；
 > 4. **NoMount 内存级路径重定向**：支持可选开关，采用 CI 动态注入机制，零源码污染，自动跟进上游；
 > 5. **编译器升级**：基于 Google 官方 `main-kernel` 分支的最新 `clang-r639965`（LLVM 24.0.1）；
-> 6. **时钟中断频率 (HZ)**：默认采用 250Hz（兼顾日常续航能效与高响应，与官方一致），CI 支持选择 250 / 300，彻底剔除 100Hz（掉帧）与 1000Hz（耗电）等负优化选项。
+> 6. **时钟中断频率 (HZ)**：默认采用 250Hz（兼顾日常续航能效与高响应，与官方一致），CI 支持选择 250 / 300，彻底剔除 100Hz（掉帧）与 1000Hz（耗电）等负优化选项（注：`configure-kernel.sh` 本地运行仍接受 100/1000，CI 的 `timer_hz` 只暴露 250/300）；
+> 7. **uname 伪装**：`enable_spoof_uname` 默认开，覆盖 `KERNELRELEASE` 为 `6.6.118-android15-8-ge56cf6b09cca-ab15511674-4k`（`DEFAULT_SPOOF_RELEASE`），同时覆盖 UTS version、build user/host；关闭则使用构建自然生成的版本串。
 
 ### 容器兼容（Droidspaces）
 
@@ -974,6 +984,7 @@ BBRv3 与 NTSync 均已在真机完整刷入并通过实机验证，系统运行
  DEVTMPFS n -> y        PID_NS n -> y            POSIX_MQUEUE n -> y
  SYSVIPC n -> y         USER_NS n -> y           TMPFS_POSIX_ACL n -> y
  TMPFS_XATTR n -> y     NETFILTER_XT_MATCH_ADDRTYPE n -> y
+ MACVLAN n -> y         +MACVTAP n
  +IPC_NS y  +POSIX_MQUEUE_SYSCTL y  +SYSVIPC_COMPAT y  +SYSVIPC_SYSCTL y
  +DEVTMPFS_MOUNT n  +DEVTMPFS_SAFE n
 ```
@@ -1060,7 +1071,7 @@ CONFIG_MODULE_SIG_PROTECT=y
 
 ---
 
-## 20. Baseband-guard 与 F2FS 优化（2026-10-13 加入）
+## 20. Baseband-guard 与 F2FS 基线保障（2026-10-13 加入；F2FS 补丁已回退，维持基线）
 
 ### Baseband-guard（防格式化 / 敏感分区保护）
 
@@ -1095,7 +1106,7 @@ CONFIG_MODULE_SIG_PROTECT=y
 
 ### 技术核查与实测结论
 
-针对 `RCU_LAZY` 默认开启与全核心 NOCB 卸载（`CONFIG_RCU_NOCB_CPU_DEFAULT_ALL=y`）进行了深入评估：
+针对曾尝试的方案——`RCU_LAZY` 默认开启与全核心 NOCB 卸载（`CONFIG_RCU_NOCB_CPU_DEFAULT_ALL=y`）——进行了深入评估（**该方案现已回退，不是现行配置**；现行基线为 `CONFIG_RCU_LAZY_DEFAULT_OFF=y` 且 `onyx_gki.fragment` 不设 `RCU_NOCB_CPU_DEFAULT_ALL`）：
 1. **直接内存回收抖动 (Direct Reclaim Latency Spikes)**：
    Android 具备极高频的 IPC（Binder 缓冲区释放）与 VFS 查找。RCU Lazy 将非紧急回调延后处理（长达 5~10 秒）。当用户冷启动大型应用、开启相机或切换多任务突发内存压力时，内存回收器遍历 shrinker 触发 `lazy_rcu_shrink_scan()`，遍历全核加锁并唤醒 `rcuog` 线程冲刷，导致前台申请内存的关键路径遭遇跨核锁争用，直接反映为界面严重掉帧（Jank）。
 2. **CFS 调度器争用**：
@@ -1131,7 +1142,7 @@ CONFIG_MODULE_SIG_PROTECT=y
 - **代码来源**：内核主线截至 2026-11-25 仍停留在 6.15 导入的 v1.5.7（Nick Terrell 只向 LKML 提交了 35 行的 CVE 定点补丁，尚无整包 import）。本次直接使用 upstream v1.6.0 自带的 [`contrib/linux-kernel`](https://github.com/facebook/zstd/tree/v1.6.0/contrib/linux-kernel) 生成器（`make libzstd`，内部走 `freestanding.py` + 4 个内核 wrapper 文件）产出内核适配树，不等待主线。
 - **覆盖范围**：
   - 全量替换 [`lib/zstd/`](lib/zstd/)（common / compress / decompress + 三个 module wrapper），同步 [`include/linux/zstd.h`](include/linux/zstd.h)、[`include/linux/zstd_lib.h`](include/linux/zstd_lib.h)、[`include/linux/zstd_errors.h`](include/linux/zstd_errors.h)；
-  - 相对 1.5.7 共 **32 个文件变更（+2091 / −678）**，新增 `lib/zstd/common/bmi2.h`（BMI2 分派抽象，内核 `STATIC_BMI2=0` 下不启用）。
+  - 相对中间态 **1.5.7**（本树曾短暂导入的版本）共 **32 个文件变更（+2091 / −678）**，新增 `lib/zstd/common/bmi2.h`（BMI2 分派抽象，内核 `STATIC_BMI2=0` 下不启用）；相对本树最初基线 **1.5.2** 的总变更更大，下文的数字都请先看清比较基线。
 - **本地补丁面大幅收敛（1.5.7 时 5 处：4 个库文件 + 1 个头文件；现在只剩 1 行）**：
   - 1.5.7 时代手工维护的 `zstd_default_clevel()` / `zstd_get_cparams()` 导出、zram 字典压缩所需的 `zstd_custom_mem` / `create_cdict_byreference` / `using_cdict` / `dict_*` 导出、以及 row matchfinder 的 `kWindowLogLowerBound = 17` 内核特调，**1.6.0 已全部收进 upstream `contrib/linux-kernel`**，无需再次续命；
   - 唯一的 6.6 兼容适配：[`lib/zstd/common/mem.h`](lib/zstd/common/mem.h) 中 `#include <linux/unaligned.h>`（6.7+ 才提供）改为 `#include <asm/unaligned.h>`。
@@ -1149,7 +1160,7 @@ CONFIG_MODULE_SIG_PROTECT=y
   - upstream 自带 `contrib/linux-kernel` 的 `make test` 通过（freestanding 转换 + sanitizer 校验）；
   - 本仓库 CI（当时 clang-r614150，现为 clang-r639965；ThinLTO + AutoFDO、97 个模块、3/3 配置闸门）出包成功。
 - **kABI 证明与向后兼容性**：
-  - 导出符号集合与 1.5.7 **完全一致（48 个）**，无新增、无删除；
+  - 导出符号：本树当前共 **48 个**导出符号（`lib/zstd/{zstd_common,zstd_compress,zstd_decompress}_module.c` 的 `EXPORT_SYMBOL*`）。该集合**相对中间态 1.5.7** 无新增、无删除；但相对本树最初基线 **1.5.2**，最终 diff 是 **新增 5 个**（`zstd_cctx_set_param`、`zstd_cctx_workspace_bound_with_ext_seq_prod`、`zstd_cstream_workspace_bound_with_ext_seq_prod`、`zstd_register_sequence_producer`、`zstd_compress_sequences_and_literals`，随 1.5.7 中间态引入并保留到 1.6.0）并 **删除 3 个**（`ZSTD_customMalloc` / `ZSTD_customCalloc` / `ZSTD_customFree`），净增 2 个，与「48 个」一致；不要把「与 1.5.7 一致」读成「与最初基线一致」；
   - `ZSTD_parameters`、`ZSTD_compressionParameters` 等公开结构体布局未变，`ZSTD_CCtx` / `ZSTD_DCtx` 仍为不透明指针；
   - `lib/zstd` text 段 447,477 → 450,101 字节（**+2.6 KB / +0.6%**），体积影响可忽略。
 - **真机验证（Onyx / 8 GB ZRAM / zstd）**：

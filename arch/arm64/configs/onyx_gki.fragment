@@ -43,8 +43,6 @@ CONFIG_ZRAM_DEF_COMP_LZ4=y
 # workflow_dispatch exposes only 250/300. Leaving it unhardcoded here avoids
 # choice conflicts during multi-fragment synthesis.
 
-
-
 # --- BBRv3 congestion control (default) -------------------------------------
 # Requires .github/actions/bbrv3_backport.patch: the hardened android15-6.6
 # BBRv3 backport from Bouteillepleine/kernel_patches common/bbrv3 (0001,

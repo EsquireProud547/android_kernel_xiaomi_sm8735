@@ -69,7 +69,9 @@ live directly in tools/ -- there is no tools/arm64 fallback.
 
 Compatibility check: upstream 41f04bd switched AVB signing to
 `magiskboot sign-avb1`, which our aarch64 magiskboot does not implement, and
-dropped the ChromeOS `touch chromeos` marker. Our package carries no `avb/`,
+dropped the ChromeOS `touch chromeos` marker (the futility path itself
+remains in ak3-core.sh, gated on `$BIN/futility` plus a `$BIN/chromeos`
+directory being present). Our package carries no `avb/`,
 `chromeos/` or `futility`, so those paths are dormant and current flashing is
 unaffected. Before ever bundling AVB/ChromeOS keys, upgrade the binaries to an
 aarch64 Magisk build that supports those subcommands.
