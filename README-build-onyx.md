@@ -40,6 +40,9 @@ susfs4ksu **没有 android17-6.6 分支**，它唯一的 6.6 分支是 `gki-andr
 补丁当前报告 SUSFS_VERSION v2.4.0，含 10 个子选项
 ```
 
+2026-12-21 复验：分支头 `5391c3b`（2026-12-18）仍为 v2.4.0、28 个文件，
+可干净应用到 6.6.144，`configure-kernel.sh` 三道闸门通过。
+
 **刻意不钉 commit**，始终跟踪分支头，这样上游修复不需要改本仓库就能生效。
 代价是上游某次改动可能让补丁套不上 6.6.144——所以做了两件事保证"响而不静"：
 
@@ -124,10 +127,11 @@ git ls-files --cached .github/actions/    # 全部文件都必须在（后来新
 实测它确实开着（`GKI_DYNAMIC_TASK_STRUCT_SIZE=y`，由 base 提供），
 且 `gki_defconfig` 基线在本地 `olddefconfig` 往返后**零漂移**（`diffconfig` 的 `^-` 行为 0）。
 
-### 1.7 Droidspaces 配置跟上上游（2026-10-04）
+### 1.7 Droidspaces 配置跟上上游（2026-10-04；2026-12-21 复核）
 
 对照 `ravindu644/Droidspaces-OSS` 的 `Documentation/Kernel-Configuration.md`
-（commit `92cee27`）的 GKI 配置块，补齐了 9 个此前没有的符号：
+（当前上游 commit `0595f96`，配置块与最初的 `92cee27` 一致）的 GKI 配置块，
+补齐了 9 个此前没有的符号：
 
 | 组 | 符号 |
 |---|---|
@@ -152,6 +156,11 @@ git ls-files --cached .github/actions/    # 全部文件都必须在（后来新
 「缺少后果」表把它标为致命）。它在 6.6 无 Kconfig 依赖、也不在冻结 kABI
 列表里，但 stock onyx 同样没开，且上游刻意不把它列入实测过的 kABI 安全集合，
 所以不加。
+
+上游当前文档已把 SYSVIPC kABI 补丁移到
+`Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch`；
+本地 `droidspaces_sysvipc.patch` 与之代码语义一致，只是按本树重新生成并保留了
+详细说明，2026-12-21 复验可零偏移、零 fuzz 应用。
 
 这 9 个符号都不在 `android/abi_gki_aarch64.stg` 里。验证方式是真跑一遍
 config 合成（闸门 1/2/3 全过），不是照着文档抄。
@@ -1325,7 +1334,8 @@ sed -i 's/CLANG_VERSION: clang-r614150/CLANG_VERSION: clang-r639965/' \
 
 - `stock_onyx.config` 里的 `CONFIG_CLANG_VERSION=220002` 只是历史基线记录，`olddefconfig` 会按实际编译器重算，不需要手工改；
 - Clang 24 对旧内核的告警比 23 更严格，但流水线本就用 `KCFLAGS="-w"` 编译目标代码，告警不会中断构建；真正需要盯的是 `make defconfig` 阶段的 kconfig 告警（gate 2 会直接失败）；
-- 若后续再跟进新版本，只需重复上面 `sed` 一行，并同步本节的版本号与 `AndroidVersion.txt` 记录。
+- 若后续再跟进新版本，只需重复上面 `sed` 一行，并同步本节的版本号与 `AndroidVersion.txt` 记录；
+- 注意：Clang 缓存 key 只由 `CLANG_VERSION` 派生；若上游在同一 `clang-rXXXXXX` 目录下更新内容（如 2026-12-18 更新 `llvm-profgen`），缓存不会自动失效，必要时手动清缓存或调整 key。2026-12-21 复查 `main-kernel` 分支仍只有 `clang-r639965`，暂无更新版本。
 
 
 

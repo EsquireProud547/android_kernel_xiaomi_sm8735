@@ -34,10 +34,11 @@ name: Build Onyx Kernel
 #     into the build.
 #
 #   * SUSFS comes from susfs4ksu's `gki-android15-6.6` branch, tracked at its
-#     head (not pinned). The current patch touches 28 files and applies with
-#     zero failures (4 hunks at offsets, max 114, 0 fuzz); it reports
-#     SUSFS_VERSION v2.4.0 with 10 sub-options. The SHA actually used is kept in
-#     SUSFS_STATUS; gate 3 fails the build if CONFIG_KSU_SUSFS is missing.
+#     head (not pinned). Verified 2026-12-21: the patch touches 28 files and
+#     applies with zero failures (4 hunks at offsets, max 114, 0 fuzz); it
+#     reports SUSFS_VERSION v2.4.0 with 10 sub-options. The SHA actually used
+#     is kept in SUSFS_STATUS; gate 3 fails the build if CONFIG_KSU_SUSFS is
+#     missing.
 #
 #   * AutoFDO now uses the profile that ships IN THIS TREE
 #     (android/gki/aarch64/afdo/kernel.afdo, collected on 6.6.142) instead of
@@ -301,7 +302,7 @@ jobs:
           echo "CLANG_STATUS=ok (major $CLANG_MAJOR)" >> $GITHUB_ENV
 
       - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2.23
+        uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           key: onyx-clang-${{ env.CLANG_VERSION }}-${{ github.ref_name }}
           restore-keys: |
@@ -350,8 +351,8 @@ jobs:
           # behaviour.
           #
           # A single branch is used: env.SUSFS_BRANCH (gki-android15-6.6),
-          # tracked at its head. There is no susfs_dev selector. As of
-          # 2026-12-07 the patch touches 28 files, applies with 0 failures
+          # tracked at its head. There is no susfs_dev selector. Verified
+          # 2026-12-21: the patch touches 28 files, applies with 0 failures
           # (4 hunk offsets, max 114, 0 fuzz) and reports SUSFS_VERSION v2.4.0.
           #
           # If a future upstream commit stops applying, that is visible rather
@@ -397,6 +398,10 @@ jobs:
           # fuzz. This tree also has CONFIG_GKI_DYNAMIC_TASK_STRUCT_SIZE=y, but
           # that is orthogonal: it allocates the vendor area after
           # sizeof(task_struct), so it cannot shift fields inside the struct.
+          # Upstream's current guide (2026-12-21, commit 0595f96) moved the
+          # patch to Documentation/resources/kernel-patches/GKI/below-kernel-6.12/
+          # 001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch; this local patch is
+          # semantically identical and regenerated against this tree.
           echo "Applying Droidspaces SYSVIPC kABI patch..."
           patch -p1 --forward < .github/actions/droidspaces_sysvipc.patch
           echo "DROIDSPACES_STATUS=applied" >> $GITHUB_ENV
