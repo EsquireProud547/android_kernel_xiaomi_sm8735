@@ -21,7 +21,7 @@ would bootloop. The fix moves those two fields onto the pre-existing ANDROID_KAB
   - The __GENKSYMS__ path keeps the original reserve fields, so genksyms still sees the
     stable ABI.
 
-Regenerated for THIS tree (seventeen @ 6.6.144) with exact context: `patch -p1` applies
+Regenerated for THIS tree (seventeen @ 6.6.165) with exact context: `patch -p1` applies
 it with no offset and no fuzz. Hunk line numbers moved from the 6.6.82 variant by +1
 (site 1) and +6 (site 2), but the surrounding code is byte-identical, so the change is a
 pure rebase.
@@ -39,11 +39,15 @@ Signed-off-by: nullptr-t-oss <127822226+nullptr-t-oss@users.noreply.github.com>
  include/linux/sched.h | 14 ++++++++++++++--
  1 file changed, 8 insertions(+), 6 deletions(-)
 
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index f874c80f0c7d..bc1039ca3115 100644
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index f874c80f0c7d..bc1039ca3115 100644
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
-@@ -1076,8 +1076,8 @@
+@@ -1076,8 +1076,8 @@ struct task_struct {
  	struct nameidata		*nameidata;
-
+ 
  #ifdef CONFIG_SYSVIPC
 -	struct sysv_sem			sysvsem;
 -	struct sysv_shm			sysvshm;
@@ -52,7 +56,7 @@ Signed-off-by: nullptr-t-oss <127822226+nullptr-t-oss@users.noreply.github.com>
  #endif
  #ifdef CONFIG_DETECT_HUNG_TASK
  	unsigned long			last_switch_count;
-@@ -1530,9 +1530,15 @@
+@@ -1538,9 +1538,15 @@ struct task_struct {
  	ANDROID_KABI_RESERVE(3);
  	ANDROID_KABI_RESERVE(4);
  	ANDROID_KABI_RESERVE(5);
@@ -65,6 +69,6 @@ Signed-off-by: nullptr-t-oss <127822226+nullptr-t-oss@users.noreply.github.com>
  	ANDROID_KABI_RESERVE(7);
  	ANDROID_KABI_RESERVE(8);
 +#endif
-
+ 
  #ifdef CONFIG_RV
  	/*

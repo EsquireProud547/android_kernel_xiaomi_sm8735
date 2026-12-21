@@ -1,5 +1,5 @@
 diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
-index 68aee8dbad594..6dff196dca5dd 100644
+index 95e671713110..8145cac2ed67 100644
 --- a/drivers/misc/Kconfig
 +++ b/drivers/misc/Kconfig
 @@ -309,6 +309,18 @@ config SGI_GRU_DEBUG
@@ -22,10 +22,10 @@ index 68aee8dbad594..6dff196dca5dd 100644
  	tristate "Medfield Avago APDS9802 ALS Sensor module"
  	depends on I2C
 diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
-index 1c8873fd750c8..70620eb3e1307 100644
+index 0b1e0ff72bf6..524fd25e7c5d 100644
 --- a/drivers/misc/Makefile
 +++ b/drivers/misc/Makefile
-@@ -23,6 +23,7 @@ obj-$(CONFIG_ENCLOSURE_SERVICES) += enclosure.o
+@@ -24,6 +24,7 @@ obj-$(CONFIG_ENCLOSURE_SERVICES) += enclosure.o
  obj-$(CONFIG_KGDB_TESTS)	+= kgdbts.o
  obj-$(CONFIG_SGI_XP)		+= sgi-xp/
  obj-$(CONFIG_SGI_GRU)		+= sgi-gru/
