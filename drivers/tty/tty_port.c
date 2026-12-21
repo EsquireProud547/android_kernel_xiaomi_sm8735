@@ -451,6 +451,20 @@ void tty_port_tty_vhangup(struct tty_port *port)
 }
 EXPORT_SYMBOL_GPL(tty_port_tty_vhangup);
 
+/*
+ * Compatibility shim for prebuilt Android system_dlkm modules (usbserial,
+ * ftdi_sio, rfcomm, cdc-acm) compiled before upstream split
+ * __tty_port_tty_hangup() into tty_port_tty_hangup()/tty_port_tty_vhangup().
+ */
+void __tty_port_tty_hangup(struct tty_port *port, bool check_clocal, bool async)
+{
+	if (async)
+		tty_port_tty_hangup(port, check_clocal);
+	else
+		tty_port_tty_vhangup(port);
+}
+EXPORT_SYMBOL_GPL(__tty_port_tty_hangup);
+
 /**
  * tty_port_tty_wakeup - helper to wake up a tty
  * @port: tty port
